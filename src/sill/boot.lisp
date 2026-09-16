@@ -3,7 +3,8 @@
 (defvar *screen* nil)
 
 (defun boot (&key config)
-  (load-config config)
+  (unless (load-config config)
+    (desk:bring-up))
   (when (wl:availablep)
     (setf *screen* (wl:open-screen)))
   *screen*)

@@ -69,12 +69,19 @@ which chords the compositor hands over"
                 :components ((:file "arrange") (:file "keys") (:file "chords")
                              (:file "wm") (:file "screen")))
 
+(asdf:defsystem #:sill/desk
+                :description "A bar along one edge, and the panels it opens"
+                :depends-on (#:sill/ui #:sill/dev #:sill/wm)
+                :serial t
+                :pathname "src/desk/"
+                :components ((:file "bar") (:file "panels")))
+
 (asdf:defsystem #:sill
                 :description "A window manager, and the widgets on it"
                 :author "Bret Horne"
                 :license "GPL"
                 :version "0.0.1"
-                :depends-on (#:sill/wm #:sill/dev)
+                :depends-on (#:sill/wm #:sill/dev #:sill/desk)
                 :serial t
                 :pathname "src/sill/"
                 :components ((:file "user") (:file "config") (:file "boot"))

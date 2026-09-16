@@ -1,0 +1,120 @@
+#+TITLE: sill
+
+A window manager and the widgets on it, in Common Lisp. Sill manages windows
+through river's window management protocol and draws bars, panels and overlays
+as layer-shell surfaces on the same wayland connection. One process, one
+connection, one event loop. It is what I use instead of eww.
+
+* The shape of it
+
+A value holds what was put in it. A derived value is worked out from what it
+read, and reading one inside a thunk is what records the edge -- nothing
+declares a dependency. When a value moves, what read it is worked out again,
+and only if the answer came back different does anything further hear about it:
+
+#+begin_src lisp
+  (defdevice clock :describes "the time, a reading each" :refreshes 1)
+
+  (label (dev:clock-hour))    ; a second that moves leaves an hour alone
+#+end_src
+
+A surface is a name, a role and a builder. The builder returns a widget tree,
+and it is re-run when what it read moves:
+
+#+begin_src lisp
+  (defsurface bar (:as 'bar)
+    (centerbox :class "bar"
+      :start  (label (dev:clock-hour))
+      :center (label (dev:sys-host))
+      :end    (slider (dev:audio-volume) :low 0 :high 100)))
+#+end_src
+
+A role is a class with one =anchor= method saying where its kind of surface
+goes -- edges, size, the strip it reserves, its margin. =bar=, =panel=,
+=overlay=, =background=, =toplevel= and =tile= ship; a config defines its own by
+defining a class.
+
+A layout is a class with one =arrange= method, taking the windows and the area
+left over once the bars have taken their strips. =tall=, =wide=, =full= and
+=stacked= ship; a config defines its own the same way.
+
+#+begin_src lisp
+  (defclass two-thirds (wm:tall) () (:default-initargs :share 2/3))
+  (setf (g:held (wm:laying)) (make-instance 'two-thirds :gaps 6))
+#+end_src
+
+* The machine
+
+=defdevice= says what a thing on this machine answers for; =defdriver= says one
+way of answering it here, and the first one whose programs this machine has is
+the one that answers. =:announces= is a line that keeps talking and stirs the
+device per line it says; =:refreshes= is how often to look otherwise:
+
+#+begin_src lisp
+  (defdevice audio :announces '("pactl subscribe"))
+
+  (defdriver audio (:needs "wpctl")
+    (volume :reads  (%volume)
+            :writes (lambda (said)
+                      (sh:argv "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@"
+                               (format nil "~d%" said)))))
+#+end_src
+
+Every reading is a value a widget binds to, both ways: a slider handed
+=(dev:audio-volume)= shows it and sets it. Shipped: audio, screen, power, net,
+media, clip, clock, sys and env.
+
+* The look
+
+Faces are named text attributes, a theme is a palette and metrics and faces, and
+a stylesheet is a small cascade over classes -- descendant chains, =:hover=,
+specificity by depth then class count, source order breaking ties. A rule's
+values are normally worked out from the palette, so the sheet follows the theme
+and switching one repaints everything:
+
+#+begin_src lisp
+  (style ".panel" (list :background-color (css-glass :bg)
+                        :border-radius (css-rad) :padding "14px"))
+#+end_src
+
+Styles resolve into a plist beside the pass, never into the widget: what a
+config authored is what it still says afterwards.
+
+* Making it yours
+
+=~/.config/sill/init.lisp= is read into =sill/user=, a package that uses =cl=
+and the toolkit. With no config at all sill brings up the desk it ships: a bar
+on one edge, a sound panel, a system panel, a window list, and the chords to
+reach them.
+
+- [[file:examples/init.lisp][examples/init.lisp]] is a config to copy: it starts
+  from the desk, adds a role of its own, a layout of its own, and two chords.
+
+* Running it
+
+I develop sill on guix:
+
+: git clone https://github.com/bretfh/sill
+: cd sill
+: make bin
+: ./sill
+
+As river's session, which is what it is for:
+
+: guix system vm -L guix os.scm
+
+* Hacking on it
+
+: make check      # load everything, warning free
+: make test       # the suite
+: make layers     # every system alone, in an image with nothing else in it
+: make shot       # every surface as a png, no display and no compositor
+: make screen     # a headless river, sill as its manager, and grim's picture
+: make repl
+
+=make shot= draws what a config says before you run it. =make screen= is the end
+to end one: it starts a headless river, sill binds its window management, two
+terminals get tiled beside the bar's reserved strip, and then a chord is pressed
+with wtype and the window list comes up with both in it.
+
+: make screen COMPOSITOR=sway    # someone else composites; sill is the widgets

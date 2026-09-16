@@ -1,81 +1,33 @@
 (in-package #:sill/user)
 
-(style ".bar" (list :background-color (css-glass :bg 0.9)
-                    :padding "10px" :min-width "56px"))
-(style ".pill" (list :background-color (color :bg-alt) :color (color :fg)
-                     :border-radius (css-rad) :padding "6px 0"
-                     :min-width "36px"))
-(style ".pill:hover" (list :background-color (color :bg-active)))
-(style ".clock" (list :color (color :fg) :font-size "17px"))
-(style ".panel" (list :background-color (css-glass :bg)
-                      :border-radius (css-rad) :padding "14px"
-                      :min-width "280px"
-                      :box-shadow "0 6px 18px #0a0a10"))
-(style ".panel-title" (list :color (color :fg-alt) :font-weight "bold"))
-(style ".level" (list :color (color :cyan-cooler)
-                      :background-color (color :bg-active)))
-(style ".ring-cpu" (list :color (color :red)))
-(style ".ring-ram" (list :color (color :blue)))
-(style ".ring-disk" (list :color (color :green)))
+;; What sill shows with no config at all, to start from.
+(desk:bring-up)
 
-(defun percent (place)
-  (label (format nil "~d%" (or (held place) 0))))
+;; A role is a class with one anchor method, so a config writes its own: this
+;; one is a strip along the bottom right, out of the way.
+(defclass ticker (overlay) ())
 
-(defsurface bar (:as 'bar)
-  (centerbox :class "bar"
-    :start (column :align :stretch :spacing 6
-             (button :class "pill" :on-click (toggling (shown (surface "sound")))
-                     (center (percent (dev:audio-volume))))
-             (button :class "pill" :on-click (toggling (shown (surface "sys")))
-                     (center (percent (dev:sys-cpu)))))
-    :center (column :align :center (label (dev:sys-host)))
-    :end (column :class "clock" :align :center
-                 (label (dev:clock-hour))
-                 (label (dev:clock-minute)))))
+(defmethod shows ((r ticker)) :always)
 
-(defsurface sound (:as 'panel)
-  (column :class "panel" :align :stretch :spacing 10
-    (label "Sound" :class "panel-title")
-    (row :align :center :spacing 12
-         (slider (dev:audio-volume) :class "level" :low 0 :high 100 :expand 1)
-         (percent (dev:audio-volume)))
-    (rule)
-    (label (or (held (dev:audio-sink)) "no sink"))))
+(defmethod anchor ((r ticker) width height)
+  (placing :edges '(:bottom :right) :width width :height height
+           :margin (inset :right 12 :bottom 12)))
 
-(defsurface sys (:as 'panel)
-  (column :class "panel" :align :stretch :spacing 12
-    (label (format nil "~a@~a" (held (dev:sys-user)) (held (dev:sys-host)))
-           :class "panel-title")
-    (row :align :center :spacing 18
-         (ring (dev:sys-cpu) :class "ring-cpu" :thickness 6 :diameter 56
-               (label "cpu"))
-         (ring (dev:sys-ram) :class "ring-ram" :thickness 6 :diameter 56
-               (label "ram"))
-         (ring (dev:sys-disk) :class "ring-disk" :thickness 6 :diameter 56
-               (label "dsk")))
-    (rule)
-    (row :spacing 8 (label "load") (label (format nil "~{~a~^ ~}" (held (dev:sys-load)))))))
+(style ".ticker" (list :background-color (css-glass :bg)
+                       :border-radius (css-rad) :padding "8px 14px"
+                       :color (color :fg-dim)))
 
-(style ".window" (list :color (color :fg-dim) :padding "2px 8px"))
-(style ".window.on" (list :color (color :accent-fg)
-                          :background-color (color :accent)
-                          :border-radius (css-rad) :font-weight "bold"))
+(defsurface ticker (:as 'ticker)
+  (row :class "ticker" :spacing 8
+       (label "up")
+       (label (format nil "~dh" (round (or (held (dev:sys-uptime)) 0) 3600)))))
 
-(defun a-window (each i)
-  (declare (ignore i))
-  (button :class (if (eql (getf each :id) (held (wm:focused))) "window on" "window")
-          :on-click (let ((id (getf each :id)))
-                      (lambda () (wm:focus (wm:the-manager) id)))
-          (label (let ((said (getf each :title)))
-                   (if (plusp (length said)) said "(no title)")))))
+;; A layout is a class with one arrange method. This one gives the first window
+;; the left two thirds and stacks the rest down the right.
+(defclass two-thirds (wm:tall) ()
+  (:default-initargs :share 2/3))
 
-(defsurface windows (:as 'overlay)
-  (column :class "panel" :align :stretch :spacing 4
-    (label "Windows" :class "panel-title")
-    (rows (wm:windows) #'a-window)))
+(setf (g:held (wm:laying)) (make-instance 'two-thirds :gaps 6))
 
-(wm:bind "s-Return" (lambda () (sh:run-line "foot")))
-(wm:bind "s-q" (lambda () (wm:close-focused (wm:the-manager))))
-(wm:bind "s-j" (lambda () (wm:step-window (wm:the-manager) 1)))
-(wm:bind "s-k" (lambda () (wm:step-window (wm:the-manager) -1)))
-(wm:bind "s-w" (toggling (shown (surface "windows"))))
+(wm:bind "s-t" (lambda () (setf (g:held (wm:laying)) (make-instance 'wm:tall))))
+(wm:bind "s-f" (lambda () (setf (g:held (wm:laying)) (make-instance 'wm:full))))
