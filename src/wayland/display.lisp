@@ -4,10 +4,11 @@
                     (#:wayflan #:xyz.shunter.wayflan.wire) (#:shm #:posix-shm))
   (:export
    #:screen #:open-screen #:close-screen #:availablep #:screens
-   #:display-of #:shell-of #:pump #:wm-of #:keys #:pointer
+   #:display-of #:shell-of #:pump #:wm-of #:keys #:pointer #:of
    #:tell #:hand #:managing #:rendering #:shows
    #:pointing #:keyboard-said #:typed #:chorded #:chords-wanted
-   #:pane #:panes #:open-pane #:close-pane #:chromep #:render #:name-of
+   #:pane #:panes #:chrome #:open-pane #:close-pane #:chromep #:render #:name-of
+   #:dirty #:tree #:width #:height
    #:keysym #:mask #:every-key #:chord #:eat-next))
 (in-package #:sill/wayland)
 

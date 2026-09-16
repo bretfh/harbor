@@ -55,3 +55,27 @@
                (label "dsk")))
     (rule)
     (row :spacing 8 (label "load") (label (format nil "~{~a~^ ~}" (held (dev:sys-load)))))))
+
+(style ".window" (list :color (color :fg-dim) :padding "2px 8px"))
+(style ".window.on" (list :color (color :accent-fg)
+                          :background-color (color :accent)
+                          :border-radius (css-rad) :font-weight "bold"))
+
+(defun a-window (each i)
+  (declare (ignore i))
+  (button :class (if (eql (getf each :id) (held (wm:focused))) "window on" "window")
+          :on-click (let ((id (getf each :id)))
+                      (lambda () (wm:focus (wm:the-manager) id)))
+          (label (let ((said (getf each :title)))
+                   (if (plusp (length said)) said "(no title)")))))
+
+(defsurface windows (:as 'overlay)
+  (column :class "panel" :align :stretch :spacing 4
+    (label "Windows" :class "panel-title")
+    (rows (wm:windows) #'a-window)))
+
+(wm:bind "s-Return" (lambda () (sh:run-line "foot")))
+(wm:bind "s-q" (lambda () (wm:close-focused (wm:the-manager))))
+(wm:bind "s-j" (lambda () (wm:step-window (wm:the-manager) 1)))
+(wm:bind "s-k" (lambda () (wm:step-window (wm:the-manager) -1)))
+(wm:bind "s-w" (toggling (shown (surface "windows"))))

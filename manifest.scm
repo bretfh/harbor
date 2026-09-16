@@ -7,7 +7,6 @@
         (list "sbcl"
               ;; bench/screen.sh: a compositor to be, or to sit on, a capture
               ;; of what landed, a client to place and keys to send it
-              "river"
               "sway"
               "grim"
               "foot"

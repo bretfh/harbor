@@ -32,6 +32,11 @@
 
 (defun screens () *screens*)
 
+(defun panes (s)
+  (let ((all nil))
+    (maphash (lambda (name p) (declare (ignore name)) (push p all)) (up s))
+    all))
+
 (defun tell (s thunk)
   (bordeaux-threads:with-lock-held ((lock s))
     (setf (queue s) (append (queue s) (list thunk)))

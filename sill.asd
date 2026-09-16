@@ -60,12 +60,21 @@ without a screen to put it on"
                              (:file "input") (:file "pane") (:file "screen")
                              (:file "hands")))
 
+(asdf:defsystem #:sill/wm
+                :description "One window manager: where the windows go, and
+which chords the compositor hands over"
+                :depends-on (#:sill/wayland #:closer-mop)
+                :serial t
+                :pathname "src/wm/"
+                :components ((:file "arrange") (:file "keys") (:file "chords")
+                             (:file "wm") (:file "screen")))
+
 (asdf:defsystem #:sill
                 :description "A window manager, and the widgets on it"
                 :author "Bret Horne"
                 :license "GPL"
                 :version "0.0.1"
-                :depends-on (#:sill/wayland #:sill/dev)
+                :depends-on (#:sill/wm #:sill/dev)
                 :serial t
                 :pathname "src/sill/"
                 :components ((:file "user") (:file "config") (:file "boot"))
@@ -79,6 +88,7 @@ without a screen to put it on"
                 :depends-on (#:sill/all #:fiveam)
                 :serial t
                 :pathname "tests/"
-                :components ((:file "suite") (:file "graph") (:file "ui") (:file "dev"))
+                :components ((:file "suite") (:file "graph") (:file "ui") (:file "dev")
+                             (:file "wm"))
                 :perform (asdf:test-op (o c)
                            (uiop:symbol-call :sill/test :run-them)))

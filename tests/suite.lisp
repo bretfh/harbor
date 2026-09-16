@@ -1,6 +1,6 @@
 (defpackage #:sill/test
   (:use #:cl #:fiveam)
-  (:local-nicknames (#:g #:sill/graph) (#:ui #:sill/ui) (#:dev #:sill/dev) (#:sh #:sill/sh))
+  (:local-nicknames (#:g #:sill/graph) (#:ui #:sill/ui) (#:dev #:sill/dev) (#:sh #:sill/sh) (#:wm #:sill/wm))
   (:export #:run-them #:all))
 (in-package #:sill/test)
 

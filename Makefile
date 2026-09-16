@@ -45,7 +45,7 @@ check:
 # the layers sill is built out of, lowest first. each is loaded on its own, in
 # an image with nothing else in it: a file that names what is above it will not
 # compile here, because the package it names is not loaded.
-LAYERS ?= sill/graph sill/sh sill/dev sill/ui sill/paint sill/wayland
+LAYERS ?= sill/graph sill/sh sill/dev sill/ui sill/paint sill/wayland sill/wm
 
 layers:
 	@$(IN) 'out=$$(mktemp); bad=0; \

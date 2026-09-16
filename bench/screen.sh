@@ -58,6 +58,7 @@ fi
 env $env sbcl --dynamic-space-size 2048 --noinform --no-userinit \
   --eval '(require :asdf)' \
   --eval '(handler-bind ((warning (function muffle-warning))) (asdf:load-system :sill/all))' \
+  --eval '(setf sb-ext:*invoke-debugger-hook* (lambda (c h) (declare (ignore h)) (format t "~&BOOM: ~a~%" c) (sb-debug:print-backtrace :count 30) (finish-output) (sb-thread:abort-thread)))' \
   --eval "$boot" \
   --eval '(sb-sys:enable-interrupt sb-unix:sigusr1 (lambda (&rest r) (declare (ignore r)) (setf (sill/graph:held (sill/ui:shown (sill/ui:surface "sound"))) t)))' \
   --eval '(loop (sleep 60))' >"$run/sill.log" 2>&1 &
@@ -70,6 +71,12 @@ while ! command grep -q "is up" "$run/sill.log" 2>/dev/null; do
   sleep 0.2
 done
 sleep 2
+
+# something to lay out. river hands the windows over to sill, sill arranges
+# them; sway keeps them itself and sill is only the widgets on top.
+foot -e sh -c 'sleep 120' >/dev/null 2>&1 &
+foot -e sh -c 'sleep 120' >/dev/null 2>&1 &
+sleep 4
 
 grim "$out" || { echo "grim said no"; tail -20 "$run/sill.log"; exit 1; }
 echo "wrote $out"
@@ -90,5 +97,21 @@ done
 sleep 1
 grim "${out%.png}-panel.png" && echo "wrote ${out%.png}-panel.png"
 
+# and a chord the compositor handed over: s-w is bound in the config to the
+# window list, so this is the whole path -- river's xkb binding, the screen's
+# work queue, the keymap, the place the surface is held in, the repaint.
+if [ "$compositor" = river ] && command -v wtype >/dev/null 2>&1; then
+  wtype -M logo -k w -m logo >/dev/null 2>&1 || echo "wtype said no"
+  n=0
+  while ! command grep -q "windows is up" "$run/sill.log" 2>/dev/null; do
+    n=$((n + 1))
+    [ "$n" -gt 60 ] && { echo "the chord did not reach the window list"; break; }
+    sleep 0.2
+  done
+  sleep 1
+  grim "${out%.png}-chord.png" && echo "wrote ${out%.png}-chord.png"
+fi
+
 echo "--- sill"
+[ -n "${SILL_KEEP_LOG:-}" ] && cp "$run/sill.log" "$SILL_KEEP_LOG"
 command grep -a -v '^;' "$run/sill.log" | command grep -a -vE '^( |$)' | tail -20
