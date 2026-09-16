@@ -125,7 +125,7 @@ compiler as a standalone package.")
   (package
     (inherit upstream:river)
     (name "river")
-    (version "0.4.5")
+    (version "0.4.8")
     (source (origin
               (method git-fetch)
               (uri (git-reference
@@ -134,7 +134,7 @@ compiler as a standalone package.")
               (file-name (git-file-name name version))
               (sha256
                (base32
-                "123bl6n2lcjl1z7ibgq681077xisf1hhcb892a0iyyvzpyb410mb"))))
+                "0xj31k5hjdll01rq0z47r61whc3zcv0krwcfczcdhx9cvp4qd8xy"))))
     (arguments
      (list #:zig zig-0.16
            #:install-source? #f

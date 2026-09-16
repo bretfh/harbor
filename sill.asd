@@ -52,10 +52,15 @@ without a screen to put it on"
                 :pathname "src/wayland/"
                 :components ((:module "protocol"
                                       :serial t
-                                      :components ((:file "layer-shell")
-                                                   (:file "river-wm")
-                                                   (:file "river-xkb")
-                                                   (:file "river-layer-shell")))
+                                      :components
+                                      ((:static-file "wlr-layer-shell-unstable-v1.xml")
+                                       (:static-file "river-window-management-v1.xml")
+                                       (:static-file "river-xkb-bindings-v1.xml")
+                                       (:static-file "river-layer-shell-v1.xml")
+                                       (:file "layer-shell")
+                                       (:file "river-wm")
+                                       (:file "river-xkb")
+                                       (:file "river-layer-shell")))
                              (:file "display") (:file "pump") (:file "shell")
                              (:file "input") (:file "pane") (:file "screen")
                              (:file "hands")))

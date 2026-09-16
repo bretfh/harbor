@@ -152,6 +152,7 @@
           (:presentation-hint (hint) (declare (ignore hint)))
           (:identifier (identifier) (declare (ignore identifier)))
           (:unreliable-pid (pid) (declare (ignore pid)))
+          (:capture-sessions (count) (declare (ignore count)))
           (:pointer-move-requested (seat) (declare (ignore seat)))
           (:pointer-resize-requested (seat edges) (declare (ignore seat edges)))
           (:show-window-menu-requested (x y) (declare (ignore x y)))
@@ -290,7 +291,7 @@
                (river-window-manager-v1
                 (setf found (wl-registry.bind registry name
                                               'river-window-manager-v1
-                                              (min version 4))))
+                                              (min version 5))))
                (river-layer-shell-v1
                 (setf layers (wl-registry.bind registry name
                                                'river-layer-shell-v1

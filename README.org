@@ -118,3 +118,7 @@ terminals get tiled beside the bar's reserved strip, and then a chord is pressed
 with wtype and the window list comes up with both in it.
 
 : make screen COMPOSITOR=sway    # someone else composites; sill is the widgets
+
+The protocol xml under =src/wayland/protocol= is river's own, taken from the
+version in =guix/sill/packages/river.scm=. They go up together: the bindings are
+generated from that xml, and =make= says so and rebuilds them when it moves.

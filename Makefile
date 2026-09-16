@@ -1,4 +1,4 @@
-.PHONY: repl check layers test shot screen bin eval
+.PHONY: repl check layers test shot screen bin eval fresh
 
 # Two ways to get what sill needs, and every target works under either. Guix is
 # what sill develops against and what plain `make' uses. FOREIGN=1 is for a
@@ -21,7 +21,10 @@ CONFIG ?=
 OUT ?= /tmp/sill-screen.png
 COMPOSITOR ?= river
 
-GUIX := guix shell -m manifest.scm --
+# --rebuild-cache: the manifest's own package definitions (river, the patched
+# wayflan) change on disk without manifest.scm's mtime moving, and the cached
+# profile would serve a stale build of them.
+GUIX := guix shell --rebuild-cache -m manifest.scm --
 
 ifeq ($(FOREIGN),)
   IN   := $(GUIX) sh -c
@@ -35,11 +38,28 @@ else
   SBCL := sbcl --eval "(require :asdf)"
 endif
 
-repl:
+# The bindings under src/wayland/protocol are generated from the xml beside
+# them at compile time, and asdf only watches the lisp file. A river bump
+# brings new xml, and stale bindings against a newer compositor is a wayland
+# protocol error at the first event it does not know. So: any fasl older than
+# the xml it was generated from goes, and nothing else does.
+fresh:
+	@out="$$HOME/.cache/common-lisp/sill$(CURDIR)/src/wayland/protocol"; \
+	  for xml in src/wayland/protocol/*.xml; do \
+	    for fasl in "$$out"/*.fasl; do \
+	      [ -e "$$fasl" ] || continue; \
+	      if [ "$$xml" -nt "$$fasl" ]; then \
+	        echo "$$(basename $$xml) is newer than the bindings; rebuilding them"; \
+	        rm -f "$$out"/*.fasl; break 2; \
+	      fi; \
+	    done; \
+	  done
+
+repl: fresh
 	$(IN) '$(ENV) $(SBCL) --eval "(asdf:load-system :sill/all)"'
 
 # load everything and say so, without running anything
-check:
+check: fresh
 	$(IN) '$(ENV) $(SBCL) --non-interactive --eval "(asdf:load-system :sill/all)" >/dev/null 2>&1; $(ENV) $(SBCL) --non-interactive --load bench/check.lisp'
 
 # the layers sill is built out of, lowest first. each is loaded on its own, in
@@ -47,7 +67,7 @@ check:
 # compile here, because the package it names is not loaded.
 LAYERS ?= sill/graph sill/sh sill/dev sill/ui sill/paint sill/wayland sill/wm
 
-layers:
+layers: fresh
 	@$(IN) 'out=$$(mktemp); bad=0; \
 	  for s in $(LAYERS); do \
 	    printf "%-14s " "$$s"; \
@@ -59,24 +79,24 @@ layers:
 	  done; rm -f "$$out"; exit $$bad'
 
 # the fiveam suite. Exits nonzero on failure.
-test:
+test: fresh
 	$(IN) '$(ENV) $(SBCL) --non-interactive --eval "(asdf:test-system :sill)"'
 
 # every surface as a PNG, with no display and no compositor
-shot:
+shot: fresh
 	$(IN) '$(ENV) SILL_SHOT="$(SHOT)" SILL_CONFIG="$(CONFIG)" $(SBCL) --non-interactive --load bench/shot.lisp'
 
 # end to end: a compositor, a sill on it, and a capture of what landed on the
 # screen. COMPOSITOR=river makes sill the window manager as well.
-screen:
+screen: fresh
 	$(IN) 'COMPOSITOR=$(COMPOSITOR) sh bench/screen.sh $(OUT)'
 
 # one executable
-bin:
+bin: fresh
 	$(IN) '$(ENV) $(SBCL) --non-interactive --eval "(asdf:load-system :sill/all)" --eval "(sb-ext:save-lisp-and-die \"sill\" :executable t :save-runtime-options t :toplevel (function sill:main))"'
 	@echo "wrote ./sill"
 
 # evaluate one form in an image with the test system loaded, in SILL/TEST, with
 # the debugger left on so a fault prints its backtrace: make eval FORM='(...)'
-eval:
+eval: fresh
 	FORM='$(FORM)' $(IN) '$(ENV) $(SBCL) --disable-debugger --eval "(asdf:load-system :sill/test)" --eval "(in-package :sill/test)" --eval "(eval (read-from-string (uiop:getenv \"FORM\")))" --quit'
