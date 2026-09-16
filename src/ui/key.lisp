@@ -1,0 +1,109 @@
+(in-package #:sill/ui)
+
+(defvar *interned* (make-hash-table :test 'equal :synchronized t))
+(defvar *pending* nil)
+(defvar *last* nil)
+(defvar *taking* nil)
+
+(defparameter +named+
+  '(("space" . "SPC") ("Space" . "SPC")
+    ("Return" . "RET") ("Enter" . "RET") ("KP_Enter" . "RET")
+    ("Tab" . "TAB") ("ISO_Left_Tab" . "TAB")
+    ("BackSpace" . "DEL")
+    ("Esc" . "Escape")
+    ("Prior" . "PageUp") ("Next" . "PageDown")))
+
+(defparameter +as-keysym+
+  '(("SPC" . "space") ("RET" . "Return") ("TAB" . "Tab")
+    ("DEL" . "BackSpace") ("PageUp" . "Prior") ("PageDown" . "Next")))
+
+(defstruct (key (:constructor %key) (:copier nil))
+  (sym "" :type string :read-only t)
+  (ctrl nil :read-only t)
+  (meta nil :read-only t)
+  (shift nil :read-only t)
+  (super nil :read-only t))
+
+(defun %named (sym)
+  (if (< (length sym) 2)
+      sym
+      (or (cdr (assoc sym +named+ :test #'string-equal)) sym)))
+
+(defun keysym-name (sym)
+  (or (cdr (assoc sym +as-keysym+ :test #'string=)) sym))
+
+(defun make-key (sym &key ctrl meta shift super)
+  (let* ((sym (%named sym))
+         (id (list sym ctrl meta shift super)))
+    (or (gethash id *interned*)
+        (sb-ext:with-locked-hash-table (*interned*)
+          (or (gethash id *interned*)
+              (setf (gethash id *interned*)
+                    (%key :sym sym :ctrl ctrl :meta meta :shift shift :super super)))))))
+
+(defun key= (a b) (eq a b))
+
+(defun parse (spec)
+  (let ((ctrl nil) (meta nil) (shift nil) (super nil)
+        (i 0) (n (length spec)))
+    (loop :while (and (< (1+ i) n) (char= (char spec (1+ i)) #\-))
+          :do (case (char spec i)
+                (#\C (setf ctrl t))
+                (#\M (setf meta t))
+                (#\S (setf shift t))
+                (#\s (setf super t))
+                (t (return)))
+              (incf i 2))
+    (make-key (subseq spec i) :ctrl ctrl :meta meta :shift shift :super super)))
+
+(defun spelled (keys)
+  (format nil "~{~a~^ ~}"
+          (mapcar (lambda (k)
+                    (with-output-to-string (s)
+                      (when (key-ctrl k) (write-string "C-" s))
+                      (when (key-meta k) (write-string "M-" s))
+                      (when (key-shift k) (write-string "S-" s))
+                      (when (key-super k) (write-string "s-" s))
+                      (write-string (key-sym k) s)))
+                  (alexandria:ensure-list keys))))
+
+(defun chord (spec)
+  (let ((keys (remove "" (uiop:split-string spec :separator '(#\Space))
+                      :test #'string=)))
+    (if (and (null keys) (plusp (length spec)))
+        (list (parse "SPC"))
+        (mapcar #'parse keys))))
+
+(defun typed (k)
+  (unless (or (key-ctrl k) (key-meta k) (key-super k))
+    (let ((sym (key-sym k)))
+      (cond ((equal sym "SPC") " ")
+            ((and (= 1 (length sym)) (graphic-char-p (char sym 0)))
+             (if (key-shift k) (string-upcase sym) sym))))))
+
+(defun selfp (k) (and (typed k) t))
+
+(defun sym (k) (key-sym k))
+(defun ctrl (k) (key-ctrl k))
+(defun meta (k) (key-meta k))
+(defun shift (k) (key-shift k))
+(defun super (k) (key-super k))
+
+(defun pending () *pending*)
+(defun last-said ()
+  *last*)
+(defun taking () *taking*)
+
+(defun (setf pending) (value) (setf *pending* value) value)
+(defun (setf last-said) (value) (setf *last* value) value)
+
+(defun take-next (fn)
+  (setf *taking* fn))
+
+(defun reading (k)
+  (let ((take (taking)))
+    (when take
+      (setf *taking* nil)
+      (let ((said (funcall take k)))
+        (when (eq said :again) (setf *taking* take))
+        (or said :taken)))))

@@ -6,7 +6,7 @@
    #:depend-on #:depend #:undepend #:stale-p #:pending-p #:live-p
    #:later #:repeat #:cancel #:stop-work
    #:watch #:unwatch #:watcher #:subject #:forget-all
-   #:cas-p #:emptied
+   #:cas-p #:emptied #:note #:*to*
    #:*broke* #:*await-inline* #:*give-up-seconds* #:*retry-seconds* #:*brief-seconds*))
 (in-package #:sill/graph)
 
@@ -126,3 +126,11 @@
       (let ((*visiting* epoch))
         (dolist (each (dependents x)) (touch each)))))
   x)
+
+(defvar *to* *error-output*)
+
+(defun note (control &rest args)
+  (when *to*
+    (format *to* "~&~a~%" (apply #'format nil control args))
+    (force-output *to*))
+  nil)
