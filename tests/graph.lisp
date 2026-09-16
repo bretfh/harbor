@@ -1,0 +1,82 @@
+(in-package #:sill/test)
+
+(def-suite graph :in all)
+(in-suite graph)
+
+(test a-value-is-what-was-put-in-it
+  (let ((v (g:value 3)))
+    (is (= 3 (g:held v)))
+    (setf (g:held v) 4)
+    (is (= 4 (g:held v)))))
+
+(test what-is-worked-out-is-worked-out-once
+  (let* ((runs 0)
+         (v (g:value 2))
+         (d (g:derived (lambda () (incf runs) (* 10 (g:held v))))))
+    (is (= 20 (g:held d)))
+    (is (= 20 (g:held d)))
+    (is (= 1 runs))
+    (setf (g:held v) 3)
+    (is (= 30 (g:held d)))
+    (is (= 2 runs))))
+
+(test nothing-declares-what-it-read
+  (let* ((a (g:value 1))
+         (b (g:value 100))
+         (which (g:value :a))
+         (d (g:derived (lambda () (if (eq (g:held which) :a) (g:held a) (g:held b))))))
+    (is (= 1 (g:held d)))
+    (setf (g:held b) 200)
+    (is (= 1 (g:held d)))
+    (setf (g:held which) :b)
+    (is (= 200 (g:held d)))
+    (setf (g:held a) 5)
+    (is (= 200 (g:held d)))))
+
+(test an-answer-that-did-not-move-does-not-move-what-reads-it
+  (let* ((runs 0)
+         (second (g:value 0))
+         (hour (g:derived (lambda () (floor (g:held second) 3600))))
+         (face (g:derived (lambda () (incf runs) (format nil "~2,'0d" (g:held hour))))))
+    (is (string= "00" (g:held face)))
+    (is (= 1 runs))
+    (loop :for s :from 1 :to 60 :do (setf (g:held second) s) (g:held face))
+    (is (= 1 runs))
+    (setf (g:held second) 3600)
+    (is (string= "01" (g:held face)))
+    (is (= 2 runs))))
+
+(test a-diamond-is-worked-out-once
+  (let* ((runs 0)
+         (a (g:value 1))
+         (l (g:derived (lambda () (* 2 (g:held a)))))
+         (r (g:derived (lambda () (* 3 (g:held a)))))
+         (both (g:derived (lambda () (incf runs) (+ (g:held l) (g:held r))))))
+    (is (= 5 (g:held both)))
+    (setf (g:held a) 2)
+    (is (= 10 (g:held both)))
+    (is (= 2 runs))))
+
+(test one-that-threw-comes-back
+  (let* ((g:*broke* nil)
+         (blow (g:value t))
+         (d (g:derived (lambda () (if (g:held blow) (error "no") :fine)))))
+    (is (null (g:held d)))
+    (setf (g:held blow) nil)
+    (is (eq :fine (g:held d)))))
+
+(test a-watcher-hears-what-it-watches
+  (let* ((said nil)
+         (v (g:value 1))
+         (d (g:derived (lambda () (* 2 (g:held v)))))
+         (w (g:watch d (lambda (of now) (declare (ignore of)) (push now said)))))
+    (setf (g:held v) 2)
+    (loop :repeat 200 :until said :do (sleep 0.01))
+    (is (equal '(4) said))
+    (setf (g:held v) 2)
+    (sleep 0.1)
+    (is (equal '(4) said))
+    (g:unwatch w)
+    (setf (g:held v) 3)
+    (sleep 0.1)
+    (is (equal '(4) said))))

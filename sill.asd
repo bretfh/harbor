@@ -1,0 +1,28 @@
+(asdf:defsystem #:sill/graph
+                :description "Values, what is worked out from them, and what is
+told when one moves"
+                :depends-on (#:bordeaux-threads)
+                :serial t
+                :pathname "src/graph/"
+                :components ((:file "value") (:file "pool")
+                             (:file "derived") (:file "watch")))
+
+(asdf:defsystem #:sill
+                :description "A window manager, and the widgets on it"
+                :author "Bret Horne"
+                :license "GPL"
+                :version "0.0.1"
+                :depends-on (#:sill/graph)
+                :in-order-to ((asdf:test-op (asdf:test-op #:sill/test))))
+
+(asdf:defsystem #:sill/all
+                :description "Every system sill ships"
+                :depends-on (#:sill))
+
+(asdf:defsystem #:sill/test
+                :depends-on (#:sill/all #:fiveam)
+                :serial t
+                :pathname "tests/"
+                :components ((:file "suite") (:file "graph"))
+                :perform (asdf:test-op (o c)
+                           (uiop:symbol-call :sill/test :run-them)))
