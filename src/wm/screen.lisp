@@ -2,6 +2,7 @@
 
 (defvar *wm* nil)
 (defvar *watching* nil)
+(defvar *laid* nil)
 
 (defun the-manager () *wm*)
 
@@ -21,7 +22,16 @@
                        (wl:hand (wl:pump s)
                                 (lambda () (wants-chords w chords))))
                      :name "wm<-chords"))
-      (wants-chords w (g:held (mode:chords-in-force))))
+      (wants-chords w (g:held (mode:chords-in-force)))
+      ;; arrange runs inside a manage transaction, so a layout that moved has
+      ;; to ask for one; nothing else would notice it had.
+      (when *laid* (g:unwatch *laid*))
+      (setf *laid*
+            (g:watch (laying)
+                     (lambda (of said)
+                       (declare (ignore of said))
+                       (wl:hand (wl:pump s) (lambda () (cycle w))))
+                     :name "wm<-laying")))
     w))
 
 (defmethod wl:rendering ((s wl:screen))
