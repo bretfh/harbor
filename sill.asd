@@ -7,6 +7,25 @@ told when one moves"
                 :components ((:file "value") (:file "pool")
                              (:file "derived") (:file "watch")))
 
+(asdf:defsystem #:sill/sh
+                :description "Running something, and hearing a program that
+keeps talking"
+                :depends-on (#:sill/graph #:uiop)
+                :serial t
+                :pathname "src/sh/"
+                :components ((:file "run") (:file "stream")))
+
+(asdf:defsystem #:sill/dev
+                :description "The machine's own things: what each answers, and
+which way of answering it this machine has"
+                :depends-on (#:sill/sh #:closer-mop (:require #:sb-posix))
+                :serial t
+                :pathname "src/dev/"
+                :components ((:file "device") (:file "audio") (:file "screen")
+                             (:file "power") (:file "net") (:file "media")
+                             (:file "clip") (:file "clock") (:file "sys")
+                             (:file "env")))
+
 (asdf:defsystem #:sill/ui
                 :description "Widgets, what they are painted with, and the
 surfaces they are declared on"
@@ -30,7 +49,7 @@ without a screen to put it on"
                 :author "Bret Horne"
                 :license "GPL"
                 :version "0.0.1"
-                :depends-on (#:sill/paint)
+                :depends-on (#:sill/paint #:sill/dev)
                 :serial t
                 :pathname "src/sill/"
                 :components ((:file "user") (:file "config"))
@@ -44,6 +63,6 @@ without a screen to put it on"
                 :depends-on (#:sill/all #:fiveam)
                 :serial t
                 :pathname "tests/"
-                :components ((:file "suite") (:file "graph") (:file "ui"))
+                :components ((:file "suite") (:file "graph") (:file "ui") (:file "dev"))
                 :perform (asdf:test-op (o c)
                            (uiop:symbol-call :sill/test :run-them)))

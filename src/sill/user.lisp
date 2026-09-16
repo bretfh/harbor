@@ -1,3 +1,4 @@
 (defpackage #:sill/user
   (:use #:cl #:sill/ui)
-  (:local-nicknames (#:g #:sill/graph) (#:paint #:sill/paint)))
+  (:local-nicknames (#:g #:sill/graph) (#:paint #:sill/paint)
+                    (#:dev #:sill/dev) (#:sh #:sill/sh)))

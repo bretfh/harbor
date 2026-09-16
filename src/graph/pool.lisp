@@ -79,6 +79,6 @@
         (setf (pool-stopping p) t)
         (bordeaux-threads:condition-notify (pool-gate p)))
       (dolist (each (pool-threads p))
-        (ignore-errors (bordeaux-threads:join-thread each :timeout 2))))
+        (ignore-errors (bordeaux-threads:join-thread each))))
     (setf *pool* nil)
     nil))
