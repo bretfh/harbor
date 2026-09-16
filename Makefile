@@ -1,4 +1,4 @@
-.PHONY: repl check layers test shot screen bin eval fresh
+.PHONY: repl check layers test shot screen bin eval talk fresh
 
 # Two ways to get what sill needs, and every target works under either. Guix is
 # what sill develops against and what plain `make' uses. FOREIGN=1 is for a
@@ -19,6 +19,11 @@ CONFIG ?=
 # for a window manager and sill is one; sway manages its own and sill is only
 # the widgets on top.
 OUT ?= /tmp/sill-screen.png
+
+# make talk: where a running sill is listening, and what to say to it
+PORT ?= 4005
+IN_PACKAGE ?= SILL/USER
+FORM_Q = '$(subst ','\'',$(FORM))'
 COMPOSITOR ?= river
 
 # --rebuild-cache: the manifest's own package definitions (river, the patched
@@ -65,7 +70,7 @@ check: fresh
 # the layers sill is built out of, lowest first. each is loaded on its own, in
 # an image with nothing else in it: a file that names what is above it will not
 # compile here, because the package it names is not loaded.
-LAYERS ?= sill/graph sill/key sill/mode sill/sh sill/dev sill/ui sill/paint sill/wayland sill/wm
+LAYERS ?= sill/graph sill/key sill/mode sill/sh sill/dev sill/ui sill/paint sill/wayland sill/wm sill/live
 
 layers: fresh
 	@$(IN) 'out=$$(mktemp); bad=0; \
@@ -95,6 +100,11 @@ screen: fresh
 bin: fresh
 	$(IN) '$(ENV) $(SBCL) --non-interactive --eval "(asdf:load-system :sill/all)" --eval "(sb-ext:save-lisp-and-die \"sill\" :executable t :save-runtime-options t :toplevel (function sill:main))"'
 	@echo "wrote ./sill"
+
+# say one form to a sill that is already running, the way an editor would:
+#   make talk FORM='(sill/live:stir)'
+talk:
+	$(IN) '$(ENV) PORT="$(PORT)" IN="$(IN_PACKAGE)" FORM=$(FORM_Q) $(SBCL) --non-interactive --load bench/talk.lisp'
 
 # evaluate one form in an image with the test system loaded, in SILL/TEST, with
 # the debugger left on so a fault prints its backtrace: make eval FORM='(...)'

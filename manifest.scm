@@ -27,6 +27,7 @@
               "sbcl-trivial-backtrace"
               "sbcl-fiveam"
               "sbcl-posix-shm"
+              "sbcl-slynk"
               "sbcl-plump"
               "sbcl-array-utils"
               "sbcl-documentation-utils"

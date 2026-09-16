@@ -90,6 +90,13 @@ which chords the compositor hands over"
                 :components ((:file "arrange") (:file "chords")
                              (:file "wm") (:file "screen")))
 
+(asdf:defsystem #:sill/live
+                :description "The running window manager, open to an editor"
+                :depends-on (#:sill/wayland #:slynk)
+                :serial t
+                :pathname "src/live/"
+                :components ((:file "live")))
+
 (asdf:defsystem #:sill/desk
                 :description "A bar along one edge, and the panels it opens"
                 :depends-on (#:sill/ui #:sill/dev #:sill/wm)
@@ -102,7 +109,7 @@ which chords the compositor hands over"
                 :author "Bret Horne"
                 :license "GPL"
                 :version "0.0.1"
-                :depends-on (#:sill/wm #:sill/dev #:sill/desk)
+                :depends-on (#:sill/wm #:sill/dev #:sill/desk #:sill/live)
                 :serial t
                 :pathname "src/sill/"
                 :components ((:file "user") (:file "config") (:file "boot"))

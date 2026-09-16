@@ -87,6 +87,8 @@
 
 (defvar *faces* (g:derived #'%made))
 
+(defun faces () *faces*)
+
 (defun faces-in-force ()
   (or *in-force* (held *faces*)))
 

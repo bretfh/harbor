@@ -69,3 +69,5 @@
   (g:derived (lambda () (%compiled (append (built-in) (styles))))))
 
 (defun rules () (held *sheet*))
+
+(defun sheet () *sheet*)

@@ -3,7 +3,7 @@
   (:export
    #:place #:value #:derived #:placep
    #:held #:had #:works #:takes #:touch #:same
-   #:depend-on #:depend #:undepend #:stale-p #:pending-p #:live-p
+   #:depend-on #:depend #:undepend #:stale-p #:pending-p #:live-p #:forget
    #:later #:repeat #:cancel #:stop-work
    #:watch #:unwatch #:watcher #:subject #:forget-all
    #:cas-p #:emptied #:note #:*to*

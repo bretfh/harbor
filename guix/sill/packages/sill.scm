@@ -15,7 +15,8 @@
 (define %sill-lisp-inputs
   (append
    (map S (list "sbcl-alexandria" "sbcl-bordeaux-threads" "sbcl-closer-mop"
-                "sbcl-cffi" "sbcl-cl-cairo2" "sbcl-cl-xkb" "sbcl-posix-shm"))
+                "sbcl-cffi" "sbcl-cl-cairo2" "sbcl-cl-xkb" "sbcl-posix-shm"
+                "sbcl-slynk"))
    (list sbcl-wayflan)))
 
 (define (sill-source-select? file stat)

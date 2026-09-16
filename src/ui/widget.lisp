@@ -21,7 +21,7 @@
    #:with-pass #:under #:clicked #:clicked-at #:value-at
    ;; how it looks
    #:face #:fg #:bg #:bold #:italic #:underline #:ink #:attrs #:in-force
-   #:with-faces #:faces-in-force #:theme #:themes #:themed #:build #:wear
+   #:with-faces #:faces-in-force #:faces #:sheet #:theme #:themes #:themed #:build #:wear
    #:active #:color #:metric #:unhex #:hex
    #:style #:styles #:put-rules #:drop-rules #:selector #:rules #:resolve
    #:property #:properties #:classes #:css-glass #:css-mono #:css-rad

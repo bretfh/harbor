@@ -1,5 +1,11 @@
 (in-package #:sill/user)
 
+;; The running window manager, open to an editor: sly-connect to 4005 and it
+;; is this image you are typing into. (live:stir) after redefining anything a
+;; surface is built out of -- nothing it read moved, so nothing else would say
+;; the code did.
+(live:start)
+
 ;; What sill shows with no config at all, to start from.
 (desk:bring-up)
 

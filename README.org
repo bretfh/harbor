@@ -111,6 +111,37 @@ reach them.
 - [[file:examples/init.lisp][examples/init.lisp]] is a config to copy: it starts
   from the desk, adds a role of its own, a layout of its own, and two chords.
 
+* Talking to it while it runs
+
+The session starts slynk, so an editor connects to the window manager it is
+running under and every form is typed into that image:
+
+: M-x sly-connect RET 127.0.0.1 RET 4005
+
+A function redefined under a running image has moved nothing any surface read,
+so the memo still stands and the builder would not run again. =stir= says the
+code moved:
+
+#+begin_src lisp
+  (live:stir)          ; every surface, the sheet and the faces
+  (live:stir "bar")    ; just that one
+#+end_src
+
+Two threads own things: every wayland proxy belongs to the wayland thread and
+nothing else may touch one, and everything a surface is worked out from belongs
+to the work thread. A form typed at an editor is on neither, so:
+
+#+begin_src lisp
+  (live:on-wayland (panes (live:screen)))
+  (live:on-work (held (tree (surface "bar"))))
+#+end_src
+
+Most of what you would type needs neither: binding a chord, writing a style,
+setting a value, redefining a builder. Those are all places, and what watches
+them does the rest.
+
+: make talk FORM='(sill/live:stir)'   # the same, from a shell
+
 * Running it
 
 I develop sill on guix:

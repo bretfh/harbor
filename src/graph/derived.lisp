@@ -167,3 +167,13 @@
   (if (and (typep x 'derived) (not (live-p x)))
       (progn (held x) x)
       (%noted x (current-mtime x) x)))
+
+;; A memo stands until what it read moves. When it is the code that moved and
+;; not the data -- a function redefined under a running image -- nothing read
+;; anything different, so this is how you say so.
+(defun forget (n)
+  (when (typep n 'derived)
+    (setf (cached n) +unread+)
+    (setf (last-good n) +unread+))
+  (touch n)
+  n)
