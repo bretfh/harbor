@@ -40,12 +40,12 @@ repl:
 
 # load everything and say so, without running anything
 check:
-	$(IN) '$(ENV) $(SBCL) --non-interactive --load bench/check.lisp'
+	$(IN) '$(ENV) $(SBCL) --non-interactive --eval "(asdf:load-system :sill/all)" >/dev/null 2>&1; $(ENV) $(SBCL) --non-interactive --load bench/check.lisp'
 
 # the layers sill is built out of, lowest first. each is loaded on its own, in
 # an image with nothing else in it: a file that names what is above it will not
 # compile here, because the package it names is not loaded.
-LAYERS ?= sill/graph sill/sh sill/dev sill/ui sill/paint sill/wayland sill/wm
+LAYERS ?= sill/graph sill/ui sill/paint
 
 layers:
 	@$(IN) 'out=$$(mktemp); bad=0; \

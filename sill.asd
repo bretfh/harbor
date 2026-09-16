@@ -17,12 +17,23 @@ surfaces they are declared on"
                              (:file "style") (:file "sheet") (:file "layout")
                              (:file "hit") (:file "build") (:file "surface")))
 
+(asdf:defsystem #:sill/paint
+                :description "The cairo a widget is painted on, and the same
+without a screen to put it on"
+                :depends-on (#:sill/ui #:cl-cairo2)
+                :serial t
+                :pathname "src/paint/"
+                :components ((:file "canvas") (:file "shot")))
+
 (asdf:defsystem #:sill
                 :description "A window manager, and the widgets on it"
                 :author "Bret Horne"
                 :license "GPL"
                 :version "0.0.1"
-                :depends-on (#:sill/ui)
+                :depends-on (#:sill/paint)
+                :serial t
+                :pathname "src/sill/"
+                :components ((:file "user") (:file "config"))
                 :in-order-to ((asdf:test-op (asdf:test-op #:sill/test))))
 
 (asdf:defsystem #:sill/all

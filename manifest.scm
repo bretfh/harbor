@@ -21,6 +21,7 @@
               "sbcl-cffi"
               "sbcl-cl-cairo2"
               "sbcl-cl-colors2"
+              "sbcl-cl-colors"
               "sbcl-cl-xkb"
               "sbcl-closer-mop"
               "sbcl-global-vars"

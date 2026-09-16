@@ -1,0 +1,3 @@
+(defpackage #:sill/user
+  (:use #:cl #:sill/ui)
+  (:local-nicknames (#:g #:sill/graph) (#:paint #:sill/paint)))
