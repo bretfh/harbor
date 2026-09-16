@@ -35,27 +35,3 @@
   (is (member 'wm:tall (mapcar #'class-name (wm:layouts))))
   (is (typep (wm:layout "wide") 'wm:wide))
   (is (null (wm:layout "no-such-layout"))))
-
-(test a-chord-runs-what-was-bound-to-it
-  (let ((said nil))
-    (wm:bind "s-x" (lambda () (push :ran said)))
-    (is (eq :taken (wm:press "s-x")))
-    (is (equal '(:ran) said))
-    (wm:unbind "s-x")
-    (is (eq :unbound (wm:press "s-x")))))
-
-(test a-chord-that-is-the-start-of-another-waits-for-the-rest
-  (let ((said nil))
-    (wm:bind "s-c s-r" (lambda () (push :ran said)))
-    (is (eq :pending (wm:press "s-c")))
-    (is (equal "s-c" (ui:spelled (wm:pending))))
-    (is (eq :taken (wm:press "s-r")))
-    (is (equal '(:ran) said))
-    (is (null (wm:pending)))
-    (wm:unbind "s-c s-r")))
-
-(test what-the-compositor-is-asked-for-is-what-was-bound
-  (wm:bind "s-Return" (lambda () nil))
-  (is (member "s-RET" (wm:chords) :test #'string=))
-  (wm:unbind "s-RET")
-  (is (not (member "s-RET" (wm:chords) :test #'string=))))

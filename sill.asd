@@ -7,6 +7,21 @@ told when one moves"
                 :components ((:file "value") (:file "pool")
                              (:file "derived") (:file "watch")))
 
+(asdf:defsystem #:sill/key
+                :description "What a chord is called"
+                :depends-on (#:uiop)
+                :serial t
+                :pathname "src/key/"
+                :components ((:file "key")))
+
+(asdf:defsystem #:sill/mode
+                :description "Modes: what a chord does here, and what a value
+is here, looked for in a mode and then in what it was derived from"
+                :depends-on (#:sill/graph #:sill/key #:closer-mop)
+                :serial t
+                :pathname "src/mode/"
+                :components ((:file "mode")))
+
 (asdf:defsystem #:sill/sh
                 :description "Running something, and hearing a program that
 keeps talking"
@@ -29,12 +44,13 @@ which way of answering it this machine has"
 (asdf:defsystem #:sill/ui
                 :description "Widgets, what they are painted with, and the
 surfaces they are declared on"
-                :depends-on (#:sill/graph #:closer-mop #:alexandria #:uiop)
+                :depends-on (#:sill/graph #:sill/key #:closer-mop #:alexandria #:uiop)
                 :serial t
                 :pathname "src/ui/"
-                :components ((:file "widget") (:file "key") (:file "face")
+                :components ((:file "widget") (:file "face")
                              (:file "style") (:file "sheet") (:file "layout")
-                             (:file "hit") (:file "build") (:file "surface")))
+                             (:file "hit") (:file "build") (:file "surface")
+                             (:file "confirm")))
 
 (asdf:defsystem #:sill/paint
                 :description "The cairo a widget is painted on, and the same
@@ -68,10 +84,10 @@ without a screen to put it on"
 (asdf:defsystem #:sill/wm
                 :description "One window manager: where the windows go, and
 which chords the compositor hands over"
-                :depends-on (#:sill/wayland #:closer-mop)
+                :depends-on (#:sill/wayland #:sill/mode #:closer-mop)
                 :serial t
                 :pathname "src/wm/"
-                :components ((:file "arrange") (:file "keys") (:file "chords")
+                :components ((:file "arrange") (:file "chords")
                              (:file "wm") (:file "screen")))
 
 (asdf:defsystem #:sill/desk
@@ -101,6 +117,6 @@ which chords the compositor hands over"
                 :serial t
                 :pathname "tests/"
                 :components ((:file "suite") (:file "graph") (:file "ui") (:file "dev")
-                             (:file "wm"))
+                             (:file "mode") (:file "wm"))
                 :perform (asdf:test-op (o c)
                            (uiop:symbol-call :sill/test :run-them)))

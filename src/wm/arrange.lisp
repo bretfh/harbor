@@ -2,12 +2,11 @@
   (:use #:cl #:wayflan-client #:sill/wayland/protocol)
   (:import-from #:sill/wayland #:of)
   (:local-nicknames (#:g #:sill/graph) (#:ui #:sill/ui) (#:wl #:sill/wayland)
-                    (#:xkb #:xkb))
+                    (#:mode #:sill/mode) (#:key #:sill/key) (#:xkb #:xkb))
   (:export
    #:layout #:tall #:wide #:full #:stacked #:layouts #:arrange #:share #:gaps
    #:area #:placed #:x-of #:y-of #:width-of #:height-of #:id-of #:clip-of
    #:stack-of
-   #:bind #:unbind #:bound #:chords #:press #:pending
    #:windows #:outputs #:focused #:laying #:manager-of
    #:focus #:close-focused #:step-window #:hide #:show #:leave-session
    #:open-manager #:the-manager))

@@ -34,6 +34,27 @@ goes -- edges, size, the strip it reserves, its margin. =bar=, =panel=,
 =overlay=, =background=, =toplevel= and =tile= ship; a config defines its own by
 defining a class.
 
+* Modes
+
+A mode is a class, and deriving one is deriving a class. What a chord does and
+what a value is are looked for in the mode in force and then in what it was
+derived from, which is the whole of the hierarchy:
+
+#+begin_src lisp
+  (global-set-key "s-RET" (lambda () (run-line (mode-value 'terminal))))
+  (setq-default 'terminal "alacritty")
+
+  (define-mode watching (mode))
+  (setq-mode 'watching 'terminal "alacritty --option font.size=16")
+  (define-key 'watching "s-f"
+    (lambda () (setf (held (laying)) (make-instance 'full :gaps 48))))
+
+  (setf (current-mode) 'watching)   ; every global chord still stands
+#+end_src
+
+What the compositor is asked to hand over is what is in force, and that is a
+derived value: binding a chord or entering a mode re-asks by itself.
+
 A layout is a class with one =arrange= method, taking the windows and the area
 left over once the bars have taken their strips. =tall=, =wide=, =full= and
 =stacked= ship; a config defines its own the same way.

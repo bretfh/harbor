@@ -29,5 +29,22 @@
 
 (setf (g:held (wm:laying)) (make-instance 'two-thirds :gaps 6))
 
-(wm:bind "s-t" (lambda () (setf (g:held (wm:laying)) (make-instance 'wm:tall))))
-(wm:bind "s-f" (lambda () (setf (g:held (wm:laying)) (make-instance 'wm:full))))
+;; A mode is a class, and deriving one is deriving a class. What a chord does
+;; is looked for in the mode in force and then in what it was derived from, so
+;; this one keeps every global chord and says something more about two of them.
+(mode:define-mode reading (mode:mode))
+
+(mode:global-set-key "s-t" (lambda () (setf (g:held (wm:laying)) (make-instance 'wm:tall))))
+(mode:global-set-key "s-f" (lambda () (setf (g:held (wm:laying)) (make-instance 'wm:full))))
+(mode:global-set-key "s-r" (lambda () (setf (mode:current-mode)
+                                            (if (typep (mode:current-mode) 'reading)
+                                                'mode:mode
+                                                'reading))))
+
+(mode:setq-default 'terminal "foot")
+(mode:setq-mode 'reading 'terminal "foot --font=Maple Mono NF:size=16")
+
+(mode:define-key 'reading "s-RET"
+  (lambda () (sh:run-line (mode:mode-value 'terminal))))
+(mode:define-key 'reading "s-f"
+  (lambda () (setf (g:held (wm:laying)) (make-instance 'wm:full :gaps 40))))

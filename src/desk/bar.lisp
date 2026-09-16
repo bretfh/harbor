@@ -1,7 +1,7 @@
 (defpackage #:sill/desk
   (:use #:cl #:sill/ui)
   (:local-nicknames (#:g #:sill/graph) (#:dev #:sill/dev) (#:sh #:sill/sh)
-                    (#:wm #:sill/wm))
+                    (#:wm #:sill/wm) (#:mode #:sill/mode))
   (:export #:bring-up #:take-down #:dressed))
 (in-package #:sill/desk)
 

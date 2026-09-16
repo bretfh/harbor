@@ -17,18 +17,18 @@
 (defun mask (k)
   (loop :for (mine . theirs) :in +river-modifiers+
         :when (ecase mine
-                (:shift (ui:shift k)) (:ctrl (ui:ctrl k))
-                (:meta (ui:meta k)) (:super (ui:super k)))
+                (:shift (key:shift k)) (:ctrl (key:ctrl k))
+                (:meta (key:meta k)) (:super (key:super k)))
           :collect theirs))
 
 (defun keysym (k)
-  (let ((said (xkb:xkb-keysym-from-name (ui:keysym-name (ui:sym k)) '())))
+  (let ((said (xkb:xkb-keysym-from-name (key:keysym-name (key:sym k)) '())))
     (when (and said (plusp said)) said)))
 
 (defun every-key (chords)
   (let ((all nil))
     (dolist (chord chords (nreverse all))
-      (dolist (k (ui:chord chord))
+      (dolist (k (key:chord chord))
         (pushnew k all :test #'eq)))))
 
 (defun attend (c proxy)
@@ -43,7 +43,7 @@
   c)
 
 (defun %said (c k)
-  (when (told c) (funcall (told c) (and k (ui:spelled (list k))))))
+  (when (told c) (funcall (told c) (and k (key:spelled (list k))))))
 
 (defun forget (c)
   (dolist (each (bound-of c))

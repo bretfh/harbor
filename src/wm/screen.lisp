@@ -1,6 +1,7 @@
 (in-package #:sill/wm)
 
 (defvar *wm* nil)
+(defvar *watching* nil)
 
 (defun the-manager () *wm*)
 
@@ -10,12 +11,17 @@
     (when w
       (setf *wm* w (wl:wm-of s) w)
       (setf (wl:chrome (wl:shell-of s)) (manager w))
-      (setf *chords-moved*
-            (lambda ()
-              (let ((it *wm*))
-                (when it (wl:hand (wl:pump s)
-                                  (lambda () (wants-chords it (chords))))))))
-      (wants-chords w (chords)))
+      ;; what the compositor is asked to hand over is what is in force here,
+      ;; so a mode that binds a chord -- or is entered -- re-asks by itself.
+      (when *watching* (g:unwatch *watching*))
+      (setf *watching*
+            (g:watch (mode:chords-in-force)
+                     (lambda (of chords)
+                       (declare (ignore of))
+                       (wl:hand (wl:pump s)
+                                (lambda () (wants-chords w chords))))
+                     :name "wm<-chords"))
+      (wants-chords w (g:held (mode:chords-in-force))))
     w))
 
 (defmethod wl:rendering ((s wl:screen))
@@ -28,7 +34,7 @@
   (wl:tell s
            (lambda ()
              (when said
-               (let ((answer (press said)))
+               (let ((answer (mode:press said)))
                  (when (eq answer :pending)
                    (wl:hand (wl:pump s)
                             (lambda () (eat-next (wl:wm-of s)))))))))

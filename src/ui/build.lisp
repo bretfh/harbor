@@ -1,9 +1,7 @@
 (in-package #:sill/ui)
 
-(defgeneric confirming (question thunk)
-  (:method (question thunk)
-    (declare (ignore thunk))
-    (g:note "~a: nothing here can ask" question)))
+;; what asks is in confirm.lisp, which needs what is below this.
+(defgeneric confirming (question thunk))
 
 (defun %shown (it)
   (let ((v (held it))) (if (null v) "" v)))

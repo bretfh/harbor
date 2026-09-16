@@ -1,12 +1,16 @@
 (defpackage #:sill/ui
   (:use #:cl)
   (:import-from #:sill/graph #:held #:placep #:same)
+  (:import-from #:sill/key
+   #:key #:make-key #:key= #:parse #:chord #:spelled #:typed #:selfp
+   #:sym #:ctrl #:meta #:shift #:super #:keysym-name
+   #:pending #:last-said #:take-next #:reading)
   (:local-nicknames (#:g #:sill/graph))
   (:export
    ;; what a widget is
    #:widget #:parts #:label #:rule #:gap #:picture #:calendar #:slider #:ring
    #:column #:row #:stack #:box #:center #:centerbox #:scroll #:action #:choice
-   #:on-click #:on-change #:key #:css-class #:hint #:radius #:fill-color #:grad
+   #:on-click #:on-change #:css-class #:hint #:radius #:fill-color #:grad
    #:font #:pad #:margin #:expand #:min-w #:min-h #:chosen #:of #:hovered
    #:content #:glyph #:upright #:spacing #:align #:offset #:fixed-width
    #:fixed-height #:before #:after #:low #:high #:track #:thickness #:diameter
@@ -23,15 +27,15 @@
    #:property #:properties #:classes #:css-glass #:css-mono #:css-rad
    ;; how one is written
    #:field #:icon #:button #:image #:rows #:grid #:acting #:toggling
-   #:confirming
+   #:confirming #:asking
    ;; where it goes
    #:surface #:surfaces #:defsurface #:make-surface #:forget-surface #:name
    #:tree #:where #:size #:shown #:shows #:role #:anchor #:placing #:inset
    #:edges-of #:reserve-of #:margin-of #:width-of #:height-of
    #:bar #:panel #:overlay #:background #:toplevel #:tile
    #:declared #:forgotten
-   ;; what a key is called
-   #:make-key #:parse #:chord #:spelled #:key= #:selfp #:typed #:sym
+   ;; what a key is called, from sill/key and said again here
+   #:key #:make-key #:parse #:chord #:spelled #:key= #:selfp #:typed #:sym
    #:ctrl #:meta #:shift #:super #:keysym-name #:pending #:last-said
    #:take-next #:reading))
 (in-package #:sill/ui)

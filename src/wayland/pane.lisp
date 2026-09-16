@@ -1,6 +1,6 @@
 (in-package #:sill/wayland)
 
-(defvar *namespace* "gtk-layer-shell")
+(defvar *namespace* "sill")
 
 (defvar *font-size* 15)
 (defparameter +window+ '(900 . 600))

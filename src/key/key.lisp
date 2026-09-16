@@ -1,4 +1,10 @@
-(in-package #:sill/ui)
+(defpackage #:sill/key
+  (:use #:cl)
+  (:export
+   #:key #:make-key #:key= #:parse #:chord #:spelled #:typed #:selfp
+   #:sym #:ctrl #:meta #:shift #:super #:keysym-name
+   #:pending #:last-said #:take-next #:reading))
+(in-package #:sill/key)
 
 (defvar *interned* (make-hash-table :test 'equal :synchronized t))
 (defvar *pending* nil)
@@ -65,7 +71,7 @@
                       (when (key-shift k) (write-string "S-" s))
                       (when (key-super k) (write-string "s-" s))
                       (write-string (key-sym k) s)))
-                  (alexandria:ensure-list keys))))
+                  (if (listp keys) keys (list keys)))))
 
 (defun chord (spec)
   (let ((keys (remove "" (uiop:split-string spec :separator '(#\Space))
