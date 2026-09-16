@@ -1,7 +1,8 @@
 (defpackage #:sill
   (:use #:cl)
-  (:local-nicknames (#:g #:sill/graph) (#:ui #:sill/ui) (#:paint #:sill/paint))
-  (:export #:config-file #:load-config #:main))
+  (:local-nicknames (#:g #:sill/graph) (#:ui #:sill/ui) (#:paint #:sill/paint)
+                    (#:wl #:sill/wayland) (#:dev #:sill/dev))
+  (:export #:config-file #:load-config #:boot #:leave #:main))
 (in-package #:sill)
 
 (defun config-file ()

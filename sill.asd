@@ -44,15 +44,31 @@ without a screen to put it on"
                 :pathname "src/paint/"
                 :components ((:file "canvas") (:file "shot")))
 
+(asdf:defsystem #:sill/wayland
+                :description "The display a surface is put on"
+                :depends-on (#:sill/paint #:cl-cairo2 #:wayflan-client
+                             #:posix-shm #:cl-xkb #:cffi)
+                :serial t
+                :pathname "src/wayland/"
+                :components ((:module "protocol"
+                                      :serial t
+                                      :components ((:file "layer-shell")
+                                                   (:file "river-wm")
+                                                   (:file "river-xkb")
+                                                   (:file "river-layer-shell")))
+                             (:file "display") (:file "pump") (:file "shell")
+                             (:file "input") (:file "pane") (:file "screen")
+                             (:file "hands")))
+
 (asdf:defsystem #:sill
                 :description "A window manager, and the widgets on it"
                 :author "Bret Horne"
                 :license "GPL"
                 :version "0.0.1"
-                :depends-on (#:sill/paint #:sill/dev)
+                :depends-on (#:sill/wayland #:sill/dev)
                 :serial t
                 :pathname "src/sill/"
-                :components ((:file "user") (:file "config"))
+                :components ((:file "user") (:file "config") (:file "boot"))
                 :in-order-to ((asdf:test-op (asdf:test-op #:sill/test))))
 
 (asdf:defsystem #:sill/all
