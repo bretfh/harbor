@@ -17,8 +17,15 @@ CONFIG ?=
 
 # where make screen puts what it captured, and what it runs against. river asks
 # for a window manager and sill is one; sway manages its own and sill is only
-# the widgets on top.
+# the widgets on top. CONFIG is whose desktop it brings up, and PANEL and CHORD
+# are that config's own names: which surface the run asks for, and which chord
+# it presses and what that chord should put up.
+#
+#   make screen CONFIG=~/dots/users/bfh/sill/init.lisp PANEL=audio CHORD=w CHORD_SHOWS=ctl
 OUT ?= /tmp/sill-screen.png
+PANEL ?= sound
+CHORD ?= w
+CHORD_SHOWS ?= windows
 
 # make talk: where a running sill is listening, and what to say to it
 PORT ?= 4005
@@ -94,7 +101,9 @@ shot: fresh
 # end to end: a compositor, a sill on it, and a capture of what landed on the
 # screen. COMPOSITOR=river makes sill the window manager as well.
 screen: fresh
-	$(IN) 'COMPOSITOR=$(COMPOSITOR) sh bench/screen.sh $(OUT)'
+	$(IN) 'COMPOSITOR=$(COMPOSITOR) CONFIG="$(CONFIG)" PANEL="$(PANEL)" \
+	  CHORD="$(CHORD)" CHORD_SHOWS="$(CHORD_SHOWS)" FRAME="$(FRAME)" \
+	  sh bench/screen.sh $(OUT)'
 
 # one executable
 bin: fresh

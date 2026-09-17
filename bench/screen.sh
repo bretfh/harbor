@@ -9,6 +9,11 @@ out=${1:-/tmp/sill-screen.png}
 # sway manages its own windows; river asks for a manager, and sill is one.
 compositor=${COMPOSITOR:-river}
 config=${CONFIG:-}
+# the config's own names: the surface this run asks for by writing where it is
+# held, the chord it presses, and what that chord should put up.
+panel=${PANEL:-sound}
+chord=${CHORD:-w}
+chord_shows=${CHORD_SHOWS:-windows}
 run=$(mktemp -d)
 export XDG_RUNTIME_DIR="$run"
 export WLR_BACKENDS=headless
@@ -18,6 +23,9 @@ export WLR_RENDERER=pixman
 env="LD_LIBRARY_PATH=$GUIX_ENVIRONMENT/lib \
 CL_SOURCE_REGISTRY=$PWD//:$GUIX_ENVIRONMENT/share/common-lisp// \
 ASDF_OUTPUT_TRANSLATIONS=/:$HOME/.cache/common-lisp/sill/"
+# FRAME=/somewhere writes what sill painted per surface beside what the screen
+# got, so a surface that came out the wrong size says so in its own bytes.
+[ -n "${FRAME:-}" ] && env="$env SILL_FRAME_DUMP=$FRAME"
 
 cleanup() {
   [ -n "${sill:-}" ] && kill "$sill" 2>/dev/null || true
@@ -60,7 +68,7 @@ env $env sbcl --dynamic-space-size 2048 --noinform --no-userinit \
   --eval '(handler-bind ((warning (function muffle-warning))) (asdf:load-system :sill/all))' \
   --eval '(setf sb-ext:*invoke-debugger-hook* (lambda (c h) (declare (ignore h)) (format t "~&BOOM: ~a~%" c) (sb-debug:print-backtrace :count 30) (finish-output) (sb-thread:abort-thread)))' \
   --eval "$boot" \
-  --eval '(sb-sys:enable-interrupt sb-unix:sigusr1 (lambda (&rest r) (declare (ignore r)) (sill/ui:show "sound")))' \
+  --eval "(sb-sys:enable-interrupt sb-unix:sigusr1 (lambda (&rest r) (declare (ignore r)) (sill/ui:show \"$panel\")))" \
   --eval '(loop (sleep 60))' >"$run/sill.log" 2>&1 &
 sill=$!
 
@@ -89,7 +97,7 @@ env $env sbcl --noinform --no-userinit --non-interactive \
   >/dev/null 2>&1 || true
 kill -USR1 "$sill" 2>/dev/null || true
 n=0
-while ! command grep -q "sound is up" "$run/sill.log" 2>/dev/null; do
+while ! command grep -q "$panel is up" "$run/sill.log" 2>/dev/null; do
   n=$((n + 1))
   [ "$n" -gt 100 ] && { echo "the panel never came up:"; tail -20 "$run/sill.log"; break; }
   sleep 0.2
@@ -97,13 +105,13 @@ done
 sleep 1
 grim "${out%.png}-panel.png" && echo "wrote ${out%.png}-panel.png"
 
-# and a chord the compositor handed over: s-w is bound in the config to the
-# window list, so this is the whole path -- river's xkb binding, the screen's
+# and a chord the compositor handed over: s-$chord is bound in the config to
+# $chord_shows, so this is the whole path -- river's xkb binding, the screen's
 # work queue, the keymap, the place the surface is held in, the repaint.
 if [ "$compositor" = river ] && command -v wtype >/dev/null 2>&1; then
-  wtype -M logo -k w -m logo >/dev/null 2>&1 || echo "wtype said no"
+  wtype -M logo -k "$chord" -m logo >/dev/null 2>&1 || echo "wtype said no"
   n=0
-  while ! command grep -q "windows is up" "$run/sill.log" 2>/dev/null; do
+  while ! command grep -q "$chord_shows is up" "$run/sill.log" 2>/dev/null; do
     n=$((n + 1))
     [ "$n" -gt 60 ] && { echo "the chord did not reach the window list"; break; }
     sleep 0.2
