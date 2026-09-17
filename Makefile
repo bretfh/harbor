@@ -70,7 +70,7 @@ check: fresh
 # the layers sill is built out of, lowest first. each is loaded on its own, in
 # an image with nothing else in it: a file that names what is above it will not
 # compile here, because the package it names is not loaded.
-LAYERS ?= sill/graph sill/key sill/mode sill/sh sill/dev sill/ui sill/paint sill/wayland sill/wm sill/live
+LAYERS ?= sill/graph sill/mode sill/sh sill/dev sill/ui sill/paint sill/wayland sill/wm sill/live
 
 layers: fresh
 	@$(IN) 'out=$$(mktemp); bad=0; \
@@ -102,7 +102,7 @@ bin: fresh
 	@echo "wrote ./sill"
 
 # say one form to a sill that is already running, the way an editor would:
-#   make talk FORM='(sill/live:stir)'
+#   make talk FORM='(refresh)'
 talk:
 	$(IN) '$(ENV) PORT="$(PORT)" IN="$(IN_PACKAGE)" FORM=$(FORM_Q) $(SBCL) --non-interactive --load bench/talk.lisp'
 

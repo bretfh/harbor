@@ -21,7 +21,8 @@
   :describes "what is connected, and what else is in the air")
 
 (defdriver net (:needs "nmcli" :announces '("nmcli monitor"))
-  (connection :reads (%said-or-nothing
+  (connection :else "offline"
+              :reads (said-or-nothing
                       (or (sh:first-line
                            (sh:sh "nmcli -t -f NAME connection show --active"))
                           "")))
@@ -34,5 +35,5 @@
                   t)))
 
 (defdriver net (:needs "ip" :refreshes 10)
-  (connection :reads (%route-device))
+  (connection :reads (%route-device) :else "offline")
   (online :reads (plusp (length (sh:sh "ip -o route show default 2>/dev/null")))))

@@ -6,7 +6,7 @@
 (defparameter +window+ '(900 . 600))
 
 (defclass pane ()
-  ((name-of :initarg :name    :reader name-of)
+  ((name :initarg :name    :reader name)
    (shell   :initarg :shell   :reader shell)
    (surface :initform nil     :accessor surface)
    (took    :initform nil     :accessor took)
@@ -35,7 +35,7 @@
 
 (defmethod print-object ((s pane) stream)
   (print-unreadable-object (s stream :type t)
-    (format stream "~a ~dx~d" (name-of s) (width s) (height s))))
+    (format stream "~a ~dx~d" (name s) (width s) (height s))))
 
 (defun %canvas (data width height stride)
   (let ((it (cl-cairo2:create-image-surface-for-data data :argb32 width height
@@ -67,7 +67,7 @@
                        (cl-cairo2:set-operator :over))
                      (ui:with-pass
                        (ui:with-faces
-                         (ui:dress (tree s))
+                         (ui:restyle (tree s))
                          (ui:measure (tree s) m width height)
                          (ui:lay (tree s) m 0 0 width height)
                          (ui:paint (tree s) m))))
@@ -80,7 +80,7 @@
                                                                   stride)))
                  (cl-cairo2:surface-write-to-png
                   it (format nil "~a-~a.png" (uiop:getenv "SILL_FRAME_DUMP")
-                             (name-of s)))
+                             (name s)))
                  (cl-cairo2:destroy it))))
             (wl-surface.attach (surface s) buffer 0 0)
             (wl-surface.damage-buffer (surface s) 0 0 width height)
@@ -100,7 +100,7 @@
     (let ((node (node-of s))
           (where (where s)))
       (when node
-        (destructuring-bind (top right bottom left) (ui:margin-of where)
+        (destructuring-bind (top right bottom left) (ui:anchor-margin where)
           (declare (ignore right bottom))
           (river-node-v1.set-position node left top))
         (river-node-v1.place-top node)))
@@ -114,15 +114,15 @@
     (unwind-protect
          (ui:with-pass
            (ui:with-faces
-             (ui:dress (tree s))
+             (ui:restyle (tree s))
              (ui:measure (tree s) m avail avail)))
       (cl-cairo2:destroy it))))
 
 (defun %layer (where)
-  (let ((edges (ui:edges-of where)))
+  (let ((edges (ui:anchor-edges where)))
     (cond ((null edges) :top)
           ((= 4 (length edges)) :background)
-          ((plusp (ui:reserve-of where)) :top)
+          ((plusp (ui:anchor-reserve where)) :top)
           (t :overlay))))
 
 (defun %open-layer (s where)
@@ -131,11 +131,11 @@
          (it (zwlr-layer-shell-v1.get-layer-surface
               (layer sh) surface nil (%layer where) *namespace*)))
     (setf (surface s) surface (took s) it)
-    (zwlr-layer-surface-v1.set-anchor it (ui:edges-of where))
-    (zwlr-layer-surface-v1.set-size it (ui:width-of where)
-                                    (ui:height-of where))
-    (zwlr-layer-surface-v1.set-exclusive-zone it (ui:reserve-of where))
-    (destructuring-bind (top right bottom left) (ui:margin-of where)
+    (zwlr-layer-surface-v1.set-anchor it (ui:anchor-edges where))
+    (zwlr-layer-surface-v1.set-size it (ui:anchor-width where)
+                                    (ui:anchor-height where))
+    (zwlr-layer-surface-v1.set-exclusive-zone it (ui:anchor-reserve where))
+    (destructuring-bind (top right bottom left) (ui:anchor-margin where)
       (zwlr-layer-surface-v1.set-margin it top right bottom left))
     (push (evelambda
             (:configure (serial width height)
@@ -186,8 +186,8 @@
 
 (defun open-pane (s where &key (windowp nil) (title "sill"))
   (let ((sh (shell s)))
-    (when (plusp (ui:width-of where)) (setf (width s) (ui:width-of where)))
-    (when (plusp (ui:height-of where)) (setf (height s) (ui:height-of where)))
+    (when (plusp (ui:anchor-width where)) (setf (width s) (ui:anchor-width where)))
+    (when (plusp (ui:anchor-height where)) (setf (height s) (ui:anchor-height where)))
     (setf (where s) where)
     (cond (windowp (setf (kind s) :window) (%open-window s title))
           ((layer sh) (setf (kind s) :layer) (%open-layer s where))
@@ -210,29 +210,3 @@
   (setf (surface s) nil (took s) nil (configuredp s) nil)
   s)
 
-(defun resize (s width height)
-  (unless (and (= width (width s)) (= height (height s)))
-    (setf (width s) width (height s) height)
-    (when (and (took s) (typep (took s) 'zwlr-layer-surface-v1))
-      (zwlr-layer-surface-v1.set-size (took s) width height))
-    (paint s))
-  s)
-
-(defun place (s where)
-  (let ((it (took s)))
-    (when (and it (typep it 'zwlr-layer-surface-v1))
-      (zwlr-layer-surface-v1.set-anchor it (ui:edges-of where))
-      (zwlr-layer-surface-v1.set-exclusive-zone it (ui:reserve-of where))
-      (destructuring-bind (top right bottom left) (ui:margin-of where)
-        (zwlr-layer-surface-v1.set-margin it top right bottom left))
-      (wl-surface.commit (surface s))))
-  s)
-
-(defun at (s line col)
-  (and (tree s) (ui:under (tree s) line col)))
-
-(defun clicked (s line col)
-  (let ((found (at s line col)))
-    (and found (values (ui:clicked found col) found))))
-
-(defun hint-of (found) (or (and found (ui:hint found)) ""))

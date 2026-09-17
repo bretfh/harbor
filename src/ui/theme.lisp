@@ -14,8 +14,8 @@
 (defstruct (theme (:constructor %theme (palette metrics faces)) (:copier nil))
   palette metrics faces)
 
-(defvar *active* (g:value +theme+))
-(defvar *worn* (g:value nil))
+(defvar *active* (g:make-cell +theme+))
+(defvar *worn* (g:make-cell nil))
 
 (defun %as-keyword (name)
   (etypecase name
@@ -31,10 +31,10 @@
   (or (gethash (%as-keyword name) *themes*)
       (error "no theme called ~s" name)))
 
-(defun active () (held *active*))
+(defun active () (value *active*))
 
 (defun (setf active) (name)
-  (setf (held *active*) (%as-keyword name)))
+  (setf (value *active*) (%as-keyword name)))
 
 (defun %role (plist name)
   (loop :for (k v) :on plist :by #'cddr
@@ -47,7 +47,7 @@
     (or (%role palette color)
         (error "color ~s is not in the palette" color))))
 
-(defun build (name palette-plist metrics-plist specs)
+(defun define-theme (name palette-plist metrics-plist specs)
   (let* ((palette (loop :for (role h) :on palette-plist :by #'cddr
                         :append (list (%as-keyword role) h)))
          (metrics (loop :for (key v) :on metrics-plist :by #'cddr
@@ -70,27 +70,27 @@
   (loop :for (k v) :on plist :by #'cddr
         :unless (eq k key) :append (list k v)))
 
-(defun wear (name spec)
-  (setf (held *worn*)
+(defun set-face (name spec)
+  (setf (value *worn*)
         (append (list (%as-keyword name) spec)
-                (%dropped (held *worn*) (%as-keyword name))))
+                (%dropped (value *worn*) (%as-keyword name))))
   name)
 
 (defun %made ()
   (let ((out (make-hash-table :test 'eq))
-        (worn (held *worn*)))
+        (worn (value *worn*)))
     (loop :for (key plist) :on (theme-faces (themed (active))) :by #'cddr
           :do (setf (gethash key out) (%as-face (or (getf worn key) plist))))
     (loop :for (key plist) :on worn :by #'cddr
           :do (setf (gethash key out) (%as-face plist)))
     out))
 
-(defvar *faces* (g:derived #'%made))
+(defvar *faces* (g:make-derived #'%made))
 
 (defun faces () *faces*)
 
 (defun faces-in-force ()
-  (or *in-force* (held *faces*)))
+  (or *in-force* (value *faces*)))
 
 (defmacro with-faces (&body body)
   `(let ((*in-force* (faces-in-force))) ,@body))
@@ -132,7 +132,7 @@
   (multiple-value-bind (v found) (%role (theme-metrics (themed (active))) key)
     (if found v default)))
 
-(build
+(define-theme
   :ef-dream
   '(bg        "#232025"   bg-dim    "#322f34"   bg-alt "#3b393e"
     bg-active "#5b595e"   fg        "#efd5c5"   fg-dim "#8f8886"

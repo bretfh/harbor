@@ -12,7 +12,7 @@
    (height    :initform 0       :accessor height)
    (hidden  :initform nil     :accessor hidden)
    (clip    :initform nil     :accessor clip)
-   (stack   :initform nil     :accessor stack)))
+   (stacking :initform nil    :accessor stacking)))
 
 (defclass wm ()
   ((manager :initarg :manager :reader manager)
@@ -47,24 +47,25 @@
   (when (eq it (focused-of w)) (setf (focused-of w) nil))
   (setf (dirty w) t))
 
-(defvar *windows* (g:value nil))
-(defvar *outputs* (g:value nil))
-(defvar *focused* (g:value nil))
-(defvar *laying* (g:value (make-instance 'tall)))
+(defvar *windows* (g:name-place 'windows (g:make-cell nil)))
+(defvar *outputs* (g:name-place 'outputs (g:make-cell nil)))
+(defvar *current* (g:name-place 'current-window (g:make-cell nil)))
+(defvar *layout* (g:name-place 'layout (g:make-cell (make-instance 'tall))))
 
-(defun windows () *windows*)
-(defun outputs () *outputs*)
-(defun focused () *focused*)
-(defun laying () *laying*)
+(defun windows () (g:value *windows*))
+(defun outputs () (g:value *outputs*))
+(defun current-window () (g:value *current*))
+(defun layout () (g:value *layout*))
+(defun (setf layout) (it) (setf (g:value *layout*) it))
 
 (defun %holds (w)
-  (setf (g:held *windows*)
+  (setf (g:value *windows*)
         (loop :for each :in (reverse (windows-of w))
               :collect (list :id (id each) :title (title each)
                              :app (app each)
                              :size (list (width each) (height each))
                              :hidden (hidden each))))
-  (setf (g:held *outputs*)
+  (setf (g:value *outputs*)
         (loop :for each :in (outputs-of w)
               :collect (list :name (getf each :name)
                              :position (list (getf each :x) (getf each :y))
@@ -73,7 +74,7 @@
                                        (list (getf each :x) (getf each :y)
                                              (getf each :width)
                                              (getf each :height))))))
-  (setf (g:held *focused*) (and (focused-of w) (id (focused-of w))))
+  (setf (g:value *current*) (and (focused-of w) (id (focused-of w))))
   w)
 
 (defun %area (w)
@@ -87,7 +88,7 @@
         (area :width 1920 :height 1080))))
 
 (defun %lay-out (w)
-  (apply-layout w (arrange (g:held *laying*)
+  (apply-layout w (arrange (layout)
                            (mapcar #'id (reverse (windows-of w)))
                            (%area w))))
 
@@ -108,7 +109,7 @@
         (river-window-v1.set-clip-box (of it) 0 0 width height)))
   (river-node-v1.set-position (node-of it) x y)
   (river-window-v1.set-tiled (of it) +all-edges+)
-  (setf (stack it) stack)
+  (setf (stacking it) stack)
   (case stack
     (:bottom (river-node-v1.place-bottom (node-of it)))
     ((nil :top) (river-node-v1.place-top (node-of it)))
@@ -124,14 +125,14 @@
     (setf (hidden it) t))
   it)
 
-(defun apply-layout (w layout)
+(defun apply-layout (w placements)
   (let ((named nil))
-    (dolist (each layout)
-      (let ((it (%by-id w (id-of each))))
+    (dolist (each placements)
+      (let ((it (%by-id w (id each))))
         (when it
           (push it named)
-          (%shown w it (x-of each) (y-of each) (width-of each) (height-of each)
-                  (clip-of each) (stack-of each)))))
+          (%shown w it (x each) (y each) (width each) (height each)
+                  (clip each) (stacking each)))))
     (dolist (it (windows-of w) w)
       (unless (member it named) (%gone it)))))
 
@@ -244,31 +245,31 @@
     (%holds w)
     (setf (dirty w) nil)))
 
-(defun focus (w id)
+(defun %focus (w id)
   (let ((it (%by-id w id)))
     (when it
       (setf (focused-of w) it)
       (dolist (seat (seats w) t)
         (river-seat-v1.focus-window seat (of it))))))
 
-(defun close-focused (w)
+(defun %close (w)
   (let ((it (focused-of w)))
     (when it (river-window-v1.close (of it)) t)))
 
-(defun step-window (w by)
+(defun %step (w by)
   (let* ((all (reverse (windows-of w)))
          (at (position (focused-of w) all)))
     (when (and all at)
-      (focus w (id (nth (mod (+ at by) (length all)) all))))))
+      (%focus w (id (nth (mod (+ at by) (length all)) all))))))
 
 (defun take (w wants)
   (dolist (each wants w)
     (let ((verb (first each)) (arguments (rest each)))
       (case verb
-        (:focus (focus w (first arguments)))
-        (:close (close-focused w))
-        (:next (step-window w 1))
-        (:previous (step-window w -1))
+        (:focus (%focus w (first arguments)))
+        (:close (%close w))
+        (:next (%step w 1))
+        (:previous (%step w -1))
         (:hide (let ((it (%by-id w (first arguments)))) (when it (%gone it))))
         (:show (let ((it (%by-id w (first arguments))))
                  (when (and it (hidden it))
@@ -327,3 +328,73 @@
         (wl-display-roundtrip it)
         (g:note "sill is the window manager")
         w))))
+
+(defvar *wm* nil)
+(defvar *watching* nil)
+(defvar *laid* nil)
+
+(defmethod wl:managing ((s wl:screen) d)
+  (let ((w (open-manager d :on-render (lambda () (wl:rendering s))
+                           :on-chord (lambda (said) (wl:chorded s said)))))
+    (when w
+      (setf *wm* w (wl:wm s) w)
+      (setf (wl:chrome (wl:shell s)) (manager w))
+      ;; what the compositor is asked to hand over is what is in force here,
+      ;; so a mode that binds a chord -- or is entered -- re-asks by itself.
+      (when *watching* (g:unwatch *watching*))
+      (setf *watching*
+            (g:watch (g:place 'mode:chords-in-force)
+                     (lambda (of chords)
+                       (declare (ignore of))
+                       (wl:on-wayland s (lambda () (wants-chords w chords))))
+                     :name "wm<-chords"))
+      (wants-chords w (mode:chords-in-force))
+      ;; arrange runs inside a manage transaction, so a layout that moved has
+      ;; to ask for one; nothing else would notice it had.
+      (when *laid* (g:unwatch *laid*))
+      (setf *laid*
+            (g:watch (g:place 'layout)
+                     (lambda (of said)
+                       (declare (ignore of said))
+                       (wl:on-wayland s (lambda () (cycle w))))
+                     :name "wm<-layout")))
+    w))
+
+(defmethod wl:rendering ((s wl:screen))
+  (dolist (p (wl:panes s))
+    (when (and (wl:chromep p) (wl:dirty p))
+      (handler-case (wl:render p)
+        (error (c) (g:note "rendering ~a: ~a" (wl:name p) c))))))
+
+(defmethod wl:chorded ((s wl:screen) said)
+  (wl:on-work s
+              (lambda ()
+                (when said
+                  (let ((answer (mode:press said)))
+                    (when (eq answer :pending)
+                      (wl:on-wayland s (lambda () (eat-next (wl:wm s)))))))))
+  t)
+
+;;; The verbs a config says. Each names the window it means, or the one that
+;;; is focused, and none of them is handed a manager.
+
+(defun end-session ()
+  (let ((w *wm*))
+    (when w (river-window-manager-v1.exit-session (manager w)) t)))
+
+(defun window-focus (id)
+  (let ((w *wm*)) (when w (%focus w id))))
+
+(defun window-close (&optional id)
+  (let ((w *wm*))
+    (when w (if id (take w (list (list :focus id) (list :close))) (%close w)))))
+
+(defun window-next () (let ((w *wm*)) (when w (%step w 1))))
+
+(defun window-previous () (let ((w *wm*)) (when w (%step w -1))))
+
+(defun window-hide (id)
+  (let ((w *wm*)) (when w (take w (list (list :hide id))))))
+
+(defun window-show (id)
+  (let ((w *wm*)) (when w (take w (list (list :show id))))))

@@ -16,16 +16,16 @@
   :refreshes 5)
 
 (defdriver screen (:needs "brightnessctl")
-  (brightness :reads  (%brightness)
+  (brightness :reads  (%brightness) :else 0
               :writes (lambda (said)
                         (when (%backlight)
                           (sh:argv "brightnessctl" "--class=backlight" "set"
-                                   (format nil "~d%" (max 1 (%clamped said))))))))
+                                   (format nil "~d%" (max 1 (clamped said))))))))
 
 (defdriver screen (:needs "light")
-  (brightness :reads  (%brightness)
+  (brightness :reads  (%brightness) :else 0
               :writes (lambda (said)
-                        (sh:argv "light" "-S" (max 1 (%clamped said))))))
+                        (sh:argv "light" "-S" (max 1 (clamped said))))))
 
 (defdriver screen ()
-  (brightness :reads (%brightness)))
+  (brightness :reads (%brightness) :else 0))

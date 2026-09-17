@@ -136,15 +136,15 @@
       (3 (list (first l) (second l) (third l) (second l)))
       (t (subseq l 0 4)))))
 
-(property :bg (lambda (p) (%color (getf p :background-color))))
-(property :fg (lambda (p) (let ((c (%color (getf p :color))))
-                            (and c (subseq c 0 3)))))
-(property :bold (lambda (p) (equal (getf p :font-weight) "bold")))
-(property :font (lambda (p) (first (%lengths (getf p :font-size)))))
-(property :min-w (lambda (p) (first (%lengths (getf p :min-width)))))
-(property :min-h (lambda (p) (first (%lengths (getf p :min-height)))))
+(property :background-color (lambda (p) (%color (getf p :background-color))))
+(property :color (lambda (p) (let ((c (%color (getf p :color))))
+                               (and c (subseq c 0 3)))))
+(property :font-weight (lambda (p) (equal (getf p :font-weight) "bold")))
+(property :font-size (lambda (p) (first (%lengths (getf p :font-size)))))
+(property :min-width (lambda (p) (first (%lengths (getf p :min-width)))))
+(property :min-height (lambda (p) (first (%lengths (getf p :min-height)))))
 
-(property :radius
+(property :border-radius
           (lambda (p)
             (let ((v (getf p :border-radius)))
               (cond ((null v) nil)
@@ -152,7 +152,7 @@
                     ((and (stringp v) (search "100%" v)) :round)
                     (t (first (%lengths v)))))))
 
-(property :pad
+(property :padding
           (lambda (p)
             (let ((l (%lengths (getf p :padding))))
               (case (length l)
@@ -173,7 +173,7 @@
                     :when v :do (setf (nth i m) v))
               (unless (every #'zerop m) m))))
 
-(property :grad
+(property :background-image
           (lambda (p)
             (let ((v (getf p :background-image)))
               (when (and v (search "linear-gradient" v))
@@ -193,7 +193,7 @@
                 (list (or (first (%lengths (getf p :border-width))) 1)
                       (and c (subseq c 0 3)))))))
 
-(property :inset
+(property :box-shadow-inset
           (lambda (p)
             (let ((v (getf p :box-shadow)))
               (when (and v (search "inset" v))
@@ -201,7 +201,7 @@
                   (when c (list (subseq c 0 3)
                                 (or (first (%lengths v)) 3))))))))
 
-(property :shadow
+(property :box-shadow
           (lambda (p)
             (let ((v (getf p :box-shadow)))
               (when (and v (not (search "inset" v)) (search "px" v))
@@ -221,3 +221,72 @@
                                   (let ((*read-eval* nil))
                                     (read-from-string v))))))))
               (when (realp n) (float (max 0 (min 1 n)) 1.0)))))
+
+(defvar *rules* (g:make-cell nil))
+
+(defun glass (role &optional (a (metric :opacity 0.4)))
+  (let ((rgb (unhex (color role))))
+    (format nil "rgba(~d, ~d, ~d, ~a)" (first rgb) (second rgb) (third rgb) a)))
+
+(defun radius () (format nil "~apx" (metric :radius 8)))
+
+(defun mono () (format nil "~s, monospace" (metric :font "Maple Mono NF")))
+
+(defgeneric selector (it)
+  (:method ((it string)) it)
+  (:method ((it symbol)) (format nil ".~(~a~)" (symbol-name it)))
+  (:method ((it cons)) (format nil "~{.~(~a~)~}" (mapcar #'symbol-name it))))
+
+(defun styles () (value *rules*))
+
+(defun style (selector &rest properties)
+  (first (put-rules (list (list selector properties)))))
+
+;; ten rules that each say :hover is ten times the same word; this says it once.
+(defun hovered (&rest selectors)
+  (format nil "~{~a:hover~^, ~}" selectors))
+
+(defun put-rules (pairs)
+  (let ((had (value *rules*)))
+    (dolist (each pairs)
+      (let ((text (selector (first each))))
+        (setf had (append (remove text had :key #'first :test #'string=)
+                          (list (list text (second each)))))))
+    (setf (value *rules*) had)))
+
+;; a theme a config wrote may name only the roles it uses, and the built-in
+;; cascade is not allowed to be the thing that breaks it.
+(defun %tone (role else)
+  (or (%role (theme-palette (themed (active))) role) else))
+
+(defun built-in ()
+  (list
+   (list "*" (list :border-width "0" :border-style "none" :box-shadow "none"
+                   :background-color "transparent" :background-image "none"))
+   (list ".window" (list :font-family (mono)
+                         :font-size (format nil "~apx" (metric :font-px 15))
+                         :color (%tone :fg "#ffffff")))
+   ;; a widget carries :confirm, so the toolkit ships the look of what asks.
+   (list ".confirm" (list :background-color (%tone :bg "#000000")
+                          :color (%tone :fg "#ffffff")
+                          :border-width "1px" :border-style "solid"
+                          :border-color (%tone :border (%tone :fg "#ffffff"))
+                          :border-radius (radius)
+                          :padding "18px" :min-width "260px"))
+   (list ".confirm-question" (list :color (%tone :fg "#ffffff") :font-weight "bold"
+                                   :padding "0 0 6px 0"))
+   (list ".confirm-yes" (list :background-color (%tone :red "#aa3333")
+                              :color (%tone :accent-fg (%tone :fg "#ffffff"))
+                              :border-radius (radius)
+                              :padding "8px 18px" :min-width "80px"))
+   (list ".confirm-no" (list :background-color (%tone :bg-active (%tone :bg "#222222"))
+                             :color (%tone :fg "#ffffff")
+                             :border-radius (radius)
+                             :padding "8px 18px" :min-width "80px"))))
+
+(defvar *sheet*
+  (g:make-derived (lambda () (%compiled (append (built-in) (styles))))))
+
+(defun rules () (value *sheet*))
+
+(defun sheet () *sheet*)

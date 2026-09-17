@@ -1,15 +1,17 @@
-(defpackage #:sill/key
+(defpackage #:sill/mode
   (:use #:cl)
+  (:local-nicknames (#:g #:sill/graph))
   (:export
-   #:key #:make-key #:key= #:parse #:chord #:spelled #:typed #:selfp
-   #:sym #:ctrl #:meta #:shift #:super #:keysym-name
-   #:pending #:last-said #:take-next #:reading))
-(in-package #:sill/key)
+   #:key #:make-key #:parse-key #:chord #:spelled #:keysym-name
+   #:sym #:ctrl #:meta #:shift #:super
+   #:mode #:define-mode #:modes #:mode-named #:current-mode #:with-mode
+   #:global-map #:global-set-key #:global-unset-key
+   #:define-key #:undefine-key #:lookup-key #:keys-in-force #:chords-in-force
+   #:press #:pending #:prefixp
+   #:mode-value #:setq-mode #:setq-default))
+(in-package #:sill/mode)
 
 (defvar *interned* (make-hash-table :test 'equal :synchronized t))
-(defvar *pending* nil)
-(defvar *last* nil)
-(defvar *taking* nil)
 
 (defparameter +named+
   '(("space" . "SPC") ("Space" . "SPC")
@@ -47,9 +49,7 @@
               (setf (gethash id *interned*)
                     (%key :sym sym :ctrl ctrl :meta meta :shift shift :super super)))))))
 
-(defun key= (a b) (eq a b))
-
-(defun parse (spec)
+(defun parse-key (spec)
   (let ((ctrl nil) (meta nil) (shift nil) (super nil)
         (i 0) (n (length spec)))
     (loop :while (and (< (1+ i) n) (char= (char spec (1+ i)) #\-))
@@ -77,39 +77,11 @@
   (let ((keys (remove "" (uiop:split-string spec :separator '(#\Space))
                       :test #'string=)))
     (if (and (null keys) (plusp (length spec)))
-        (list (parse "SPC"))
-        (mapcar #'parse keys))))
-
-(defun typed (k)
-  (unless (or (key-ctrl k) (key-meta k) (key-super k))
-    (let ((sym (key-sym k)))
-      (cond ((equal sym "SPC") " ")
-            ((and (= 1 (length sym)) (graphic-char-p (char sym 0)))
-             (if (key-shift k) (string-upcase sym) sym))))))
-
-(defun selfp (k) (and (typed k) t))
+        (list (parse-key "SPC"))
+        (mapcar #'parse-key keys))))
 
 (defun sym (k) (key-sym k))
 (defun ctrl (k) (key-ctrl k))
 (defun meta (k) (key-meta k))
 (defun shift (k) (key-shift k))
 (defun super (k) (key-super k))
-
-(defun pending () *pending*)
-(defun last-said ()
-  *last*)
-(defun taking () *taking*)
-
-(defun (setf pending) (value) (setf *pending* value) value)
-(defun (setf last-said) (value) (setf *last* value) value)
-
-(defun take-next (fn)
-  (setf *taking* fn))
-
-(defun reading (k)
-  (let ((take (taking)))
-    (when take
-      (setf *taking* nil)
-      (let ((said (funcall take k)))
-        (when (eq said :again) (setf *taking* take))
-        (or said :taken)))))

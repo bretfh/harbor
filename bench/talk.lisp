@@ -1,6 +1,6 @@
 ;;; Talk to a running sill the way an editor does: one slynk rex, one answer.
 ;;;
-;;;   make talk FORM='(sill/live:stir)'
+;;;   make talk FORM='(refresh)'
 ;;;
 ;;; The wire is six hex digits of length and then the form, both ways. Nothing
 ;;; here reads what comes back: a reply names symbols in packages this image

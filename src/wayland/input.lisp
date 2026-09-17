@@ -65,8 +65,6 @@
           (setf (keys-repeated k) now)
           held)))))
 
-(defun heldp (k) (and (keys-held k) t))
-
 (defun keymap (k fd size)
   (let ((it (shm:make-shm fd)))
     (unwind-protect

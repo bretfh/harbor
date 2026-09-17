@@ -31,7 +31,7 @@
       t)))
 
 (defun %size (m w)
-  (float (or (ui:font w) (getf (ui:styled w) :font) (size m)) 1d0))
+  (float (or (ui:font-size w) (getf (ui:style-of w) :font-size) (size m)) 1d0))
 
 (defun %face (m w)
   (cl-cairo2:select-font-face (font m) :normal :normal)
@@ -67,7 +67,7 @@
           (cl-cairo2:close-path)))))
 
 (defun %radius (widget style width height)
-  (let ((r (or (getf style :radius) (ui:radius widget) 0)))
+  (let ((r (or (getf style :border-radius) (ui:border-radius widget) 0)))
     (cond ((eq r :round) (/ (min width height) 2.0))
           ((numberp r) r)
           (t 0))))
@@ -86,7 +86,7 @@
     (cl-cairo2:destroy p)))
 
 (defun %shadow (style x y width height radius)
-  (let ((said (getf style :shadow)))
+  (let ((said (getf style :box-shadow)))
     (when said
       (destructuring-bind (ox oy blur colour) said
         (let ((steps (max 1 (min 12 (round blur)))))
@@ -102,17 +102,17 @@
   (multiple-value-bind (r g b) (ui:ink name) (list r g b)))
 
 (defun %ink (widget style)
-  (or (getf style :fg)
+  (or (getf style :color)
       (multiple-value-bind (fr fg fb) (ui:ink (or (ui:face widget) :default))
         (list fr fg fb))))
 
 (defmethod ui:paint :before ((widget ui:widget) (m canvas))
   (multiple-value-bind (x y width height) (%rect widget)
     (when (and (plusp width) (plusp height))
-      (let* ((style (ui:styled widget))
+      (let* ((style (ui:style-of widget))
              (radius (%radius widget style width height))
-             (grad (or (ui:grad widget) (getf style :grad)))
-             (fill (or (ui:fill-color widget) (getf style :bg)))
+             (grad (or (ui:background-image widget) (getf style :background-image)))
+             (fill (or (ui:background-color widget) (getf style :background-color)))
              (border (getf style :border))
              (opacity (or (getf style :opacity) 1.0)))
         (with-canvas (m)
@@ -142,13 +142,13 @@
 (defmethod ui:paint ((widget ui:label) (m canvas))
   (multiple-value-bind (x y) (%rect widget)
     (with-canvas (m)
-      (rgb (%ink widget (ui:styled widget))))
-    (%text m widget (ui:content widget) x y)))
+      (rgb (%ink widget (ui:style-of widget))))
+    (%text m widget (ui:text widget) x y)))
 
 (defmethod ui:paint ((widget ui:rule) (m canvas))
   (multiple-value-bind (x y width height) (%rect widget)
     (with-canvas (m)
-      (when (rgb (%ink widget (ui:styled widget)))
+      (when (rgb (%ink widget (ui:style-of widget)))
         (cl-cairo2:set-line-width 1d0)
         (if (ui:upright widget)
             (progn (cl-cairo2:move-to (+ x 0.5d0) (float y 1d0))
@@ -159,10 +159,10 @@
 
 (defmethod ui:paint ((widget ui:slider) (m canvas))
   (multiple-value-bind (x y width height) (%rect widget)
-    (let ((style (ui:styled widget))
+    (let ((style (ui:style-of widget))
           (upto (round (* (ui:fraction widget) width))))
       (with-canvas (m)
-        (rgb (or (getf style :bg) '(60 60 60)))
+        (rgb (or (getf style :background-color) '(60 60 60)))
         (%rounded x (+ y (floor height 3)) width (max 2 (floor height 3))
                   (floor height 6))
         (cl-cairo2:fill-path)
@@ -174,13 +174,13 @@
 
 (defmethod ui:paint ((widget ui:ring) (m canvas))
   (multiple-value-bind (x y width height) (%rect widget)
-    (let* ((style (ui:styled widget))
+    (let* ((style (ui:style-of widget))
            (r (/ (- (min width height) (ui:thickness widget)) 2.0))
            (cx (+ x (/ width 2.0)))
            (cy (+ y (/ height 2.0))))
       (with-canvas (m)
         (cl-cairo2:set-line-width (float (ui:thickness widget) 1d0))
-        (rgb (or (ui:fill-color widget) (%inked :ring-track)))
+        (rgb (or (ui:background-color widget) (%inked :ring-track)))
         (cl-cairo2:arc (float cx 1d0) (float cy 1d0) (float r 1d0) 0d0 (* 2 pi))
         (cl-cairo2:stroke)
         (rgb (%ink widget style))
@@ -232,7 +232,7 @@
              (first-day (%weekday year month 1))
              (days (%days-in year month))
              (cell (max cw (floor width 7))))
-        (with-canvas (m) (rgb (%ink widget (ui:styled widget))))
+        (with-canvas (m) (rgb (%ink widget (ui:style-of widget))))
         (%text m widget (format nil "~a ~d" (aref +months+ (1- month)) year) x y)
         (loop :for i :from 0 :below 7
               :do (%text m widget (aref +days+ i) (+ x (* i cell)) (+ y ch)))
@@ -242,8 +242,8 @@
                         (row (floor at 7)))
                     (with-canvas (m)
                       (rgb (if (= day today)
-                               (or (getf (ui:styled widget) :bg) '(255 255 255))
-                               (%ink widget (ui:styled widget)))))
+                               (or (getf (ui:style-of widget) :background-color) '(255 255 255))
+                               (%ink widget (ui:style-of widget)))))
                     (%text m widget (format nil "~2d" day)
                            (+ x (* col cell)) (+ y (* (+ row 2) ch)))))))))
 
@@ -251,7 +251,7 @@
   (multiple-value-bind (x y width height) (%rect widget)
     (when (ui:chosen widget)
       (with-canvas (m)
-        (when (rgb (or (getf (ui:styled widget) :bg)
+        (when (rgb (or (getf (ui:style-of widget) :background-color)
                        (multiple-value-list (ui:ink :hover))))
           (cl-cairo2:rectangle (float x 1d0) (float y 1d0)
                                (float width 1d0) (float height 1d0))
@@ -267,3 +267,58 @@
       (cl-cairo2:clip)))
   (dolist (part (ui:parts widget)) (ui:paint part m))
   (with-canvas (m) (cl-cairo2:restore)))
+
+(defparameter +background+ '(30 30 46))
+
+(defun %measured (tree &key (width 800) (height 600) (font 14))
+  (let* ((s (cl-cairo2:create-image-surface :argb32 1 1))
+         (m (make-instance 'canvas
+                           :context (cl-cairo2:create-context s)
+                           :size font)))
+    (unwind-protect
+         (ui:with-pass
+           (ui:with-faces
+             (ui:restyle tree)
+             (multiple-value-bind (cw ch) (ui:measure tree m width height)
+               (values cw ch m))))
+      (cl-cairo2:destroy s))))
+
+(defun draw (tree path &key (width 800) (height 600) (font 14)
+                            (background +background+))
+  (let* ((s (cl-cairo2:create-image-surface :argb32 width height))
+         (context (cl-cairo2:create-context s))
+         (m (make-instance 'canvas :context context :size font)))
+    (unwind-protect
+         (progn
+           (with-canvas (m)
+             (rgb background)
+             (cl-cairo2:paint))
+           (ui:with-pass
+             (ui:with-faces
+               (ui:restyle tree)
+               (ui:measure tree m width height)
+               (ui:lay tree m 0 0 width height)
+               (ui:paint tree m)))
+           (ensure-directories-exist path)
+           (cl-cairo2:surface-write-to-png s (namestring path))
+           (unless (probe-file path)
+             (error "~a was not written" (namestring path)))
+           (namestring path))
+      (cl-cairo2:destroy context)
+      (cl-cairo2:destroy s))))
+
+(defun every-surface (&key (into "/tmp/") (width 800) (height 600))
+  (loop :for each :in (ui:surfaces)
+        :when (ui:visiblep each)
+          :collect (let ((tree (g:value (ui:tree each))))
+                     (when tree
+                       (multiple-value-bind (cw ch)
+                           (%measured tree :width width :height height)
+                         (draw tree (merge-pathnames
+                                     (format nil "sill-~a.png" (ui:name each))
+                                     into)
+                               :width (max 16 (min width cw))
+                               :height (max 16 (min height ch))))))))
+
+(defun shot (tree &key (path "/tmp/sill.png") (width 800) (height 600) (font 14))
+  (draw tree path :width width :height height :font font))

@@ -7,32 +7,45 @@ connection, one event loop. It is what I use instead of eww.
 
 * The shape of it
 
-A value holds what was put in it. A derived value is worked out from what it
-read, and reading one inside a thunk is what records the edge -- nothing
-declares a dependency. When a value moves, what read it is worked out again,
-and only if the answer came back different does anything further hear about it:
+A place holds what was put in it, and =value= reads and writes one. A derived
+place is worked out from what it read, and reading one inside a thunk is what
+records the edge -- nothing declares a dependency. When a place moves, what read
+it is worked out again, and only if the answer came back different does anything
+further hear about it:
 
 #+begin_src lisp
   (defdevice clock :describes "the time, a reading each" :refreshes 1)
 
-  (label (dev:clock-hour))    ; a second that moves leaves an hour alone
+  (label (clock-hour))    ; a second that moves leaves an hour alone
 #+end_src
 
-A surface is a name, a role and a builder. The builder returns a widget tree,
-and it is re-run when what it read moves:
+A surface is a name, where it goes, and a builder. The builder returns a widget
+tree, and it is re-run when what it read moves:
 
 #+begin_src lisp
-  (defsurface bar (:as 'bar)
+  (defsurface bar (:left 0 :top 0 :bottom 0 :reserve t :visible t)
     (centerbox :class "bar"
-      :start  (label (dev:clock-hour))
-      :center (label (dev:sys-host))
-      :end    (slider (dev:audio-volume) :low 0 :high 100)))
+      :start  (label (clock-hour))
+      :center (label (sys-host))
+      :end    (slider 'audio-volume :low 0 :high 100)))
 #+end_src
 
-A role is a class with one =anchor= method saying where its kind of surface
-goes -- edges, size, the strip it reserves, its margin. =bar=, =panel=,
-=overlay=, =background=, =toplevel= and =tile= ship; a config defines its own by
-defining a class.
+Where it goes is said the way css says it: an edge you give is an edge it is
+anchored to, and what you give there is how far off that edge it sits. A size
+you leave out is the span when both of that axis's edges are anchored, and what
+the widgets measured otherwise. =:reserve t= is the strip the windows keep off.
+There is one surface class, and a bar, a panel, an overlay and a wallpaper are
+four sets of numbers:
+
+#+begin_src lisp
+  (defsurface audio  (:top 8 :left 8))                        ; a panel
+  (defsurface notify (:top 8 :right 8))                       ; an overlay
+  (defsurface paper  (:top 0 :left 0 :right 0 :bottom 0))     ; the wallpaper
+  (defwindow  editor (:title "notes" :width 900 :height 600)) ; an xdg toplevel
+#+end_src
+
+=(show "audio")=, =(hide "audio")= and =(toggle "audio")= put one up and down,
+and =(visiblep "audio")= says whether it is up.
 
 * Modes
 
@@ -41,13 +54,12 @@ what a value is are looked for in the mode in force and then in what it was
 derived from, which is the whole of the hierarchy:
 
 #+begin_src lisp
-  (global-set-key "s-RET" (lambda () (run-line (mode-value 'terminal))))
+  (global-set-key "s-RET" '(run (mode-value 'terminal)))
   (setq-default 'terminal "alacritty")
 
   (define-mode watching (mode))
   (setq-mode 'watching 'terminal "alacritty --option font.size=16")
-  (define-key 'watching "s-f"
-    (lambda () (setf (held (laying)) (make-instance 'full :gaps 48))))
+  (define-key 'watching "s-f" '(setf (layout) (full :gaps 48)))
 
   (setf (current-mode) 'watching)   ; every global chord still stands
 #+end_src
@@ -60,30 +72,45 @@ left over once the bars have taken their strips. =tall=, =wide=, =full= and
 =stacked= ship; a config defines its own the same way.
 
 #+begin_src lisp
-  (defclass two-thirds (wm:tall) () (:default-initargs :share 2/3))
-  (setf (g:held (wm:laying)) (make-instance 'two-thirds :gaps 6))
+  (setf (layout) (tall :share 2/3 :gaps 6))
 #+end_src
+
+A chord does what a function does, what a quoted form says, or what writing a
+place means -- =:on-click= takes the same three:
+
+#+begin_src lisp
+  (global-set-key "s-q"   '(window-close))
+  (global-set-key "s-a"   '(toggle "audio"))
+  (global-set-key "XF86AudioMute"        '(toggle 'audio-muted))
+  (global-set-key "XF86AudioRaiseVolume" '(step-value 'audio-volume 5))
+#+end_src
+
+The window verbs are =window-focus=, =window-close=, =window-next=,
+=window-previous=, =window-hide=, =window-show= and =end-session=; =windows=,
+=outputs= and =current-window= are what a widget reads.
 
 * The machine
 
 =defdevice= says what a thing on this machine answers for; =defdriver= says one
 way of answering it here, and the first one whose programs this machine has is
-the one that answers. =:announces= is a line that keeps talking and stirs the
-device per line it says; =:refreshes= is how often to look otherwise:
+the one that answers. =:announces= is a line that keeps talking and moves the
+device on per line it says; =:refreshes= is how often to look otherwise, and
+=:else= is what a reading answers when the machine says nothing:
 
 #+begin_src lisp
   (defdevice audio :announces '("pactl subscribe"))
 
   (defdriver audio (:needs "wpctl")
-    (volume :reads  (%volume)
+    (volume :reads  (%volume) :else 0
             :writes (lambda (said)
-                      (sh:argv "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@"
-                               (format nil "~d%" said)))))
+                      (argv "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@"
+                            (format nil "~d%" said)))))
 #+end_src
 
-Every reading is a value a widget binds to, both ways: a slider handed
-=(dev:audio-volume)= shows it and sets it. Shipped: audio, screen, power, net,
-media, clip, clock, sys and env.
+Every reading is a function with a setf, and the symbol naming it is the place a
+widget binds to, both ways: =(audio-volume)= reads it, =(setf (audio-volume) 50)=
+writes it, and =(slider 'audio-volume)= shows it and sets it. Shipped: audio,
+screen, power, net, media, clip, clock, sys and env.
 
 * The look
 
@@ -94,9 +121,15 @@ values are normally worked out from the palette, so the sheet follows the theme
 and switching one repaints everything:
 
 #+begin_src lisp
-  (style ".panel" (list :background-color (css-glass :bg)
-                        :border-radius (css-rad) :padding "14px"))
+  (style ".panel" :background-color (glass :bg)
+                  :border-radius (radius) :padding "14px")
+  (style (hovered ".panel" ".pill") :background-color (color :bg-active))
 #+end_src
+
+A widget's own slots take the same names a rule does -- =text=,
+=background-color=, =padding=, =min-width=, =border-radius=, =font-size= -- and
+=:class= takes a list with the nils dropped, so =(list "nm-row" (when up
+"active"))= is how a class is switched on.
 
 Styles resolve into a plist beside the pass, never into the widget: what a
 config authored is what it still says afterwards.
@@ -104,12 +137,15 @@ config authored is what it still says afterwards.
 * Making it yours
 
 =~/.config/sill/init.lisp= is read into =sill/user=, a package that uses =cl=
-and the toolkit. With no config at all sill brings up the desk it ships: a bar
-on one edge, a sound panel, a system panel, a window list, and the chords to
-reach them.
+and =sill= and nothing else -- no prefixes, no nicknames. With no config at all
+sill loads the desk it ships, which is itself a config file and uses nothing a
+config cannot:
 
+- [[file:examples/desk.lisp][examples/desk.lisp]] is the default desktop: a bar
+  on one edge, a sound panel, a system panel, a window list, and the chords to
+  reach them.
 - [[file:examples/init.lisp][examples/init.lisp]] is a config to copy: it starts
-  from the desk, adds a role of its own, a layout of its own, and two chords.
+  from the desk, adds a surface of its own, a layout of its own, and some chords.
 
 * Talking to it while it runs
 
@@ -119,12 +155,12 @@ running under and every form is typed into that image:
 : M-x sly-connect RET 127.0.0.1 RET 4005
 
 A function redefined under a running image has moved nothing any surface read,
-so the memo still stands and the builder would not run again. =stir= says the
+so the memo still stands and the builder would not run again. =refresh= says the
 code moved:
 
 #+begin_src lisp
-  (live:stir)          ; every surface, the sheet and the faces
-  (live:stir "bar")    ; just that one
+  (refresh)          ; every surface, the sheet and the faces
+  (refresh "bar")    ; just that one
 #+end_src
 
 Two threads own things: every wayland proxy belongs to the wayland thread and
@@ -132,15 +168,15 @@ nothing else may touch one, and everything a surface is worked out from belongs
 to the work thread. A form typed at an editor is on neither, so:
 
 #+begin_src lisp
-  (live:on-wayland (panes (live:screen)))
-  (live:on-work (held (tree (surface "bar"))))
+  (on-wayland (sill/wayland:panes (current-screen)))
+  (on-work (value (tree (surface "bar"))))
 #+end_src
 
 Most of what you would type needs neither: binding a chord, writing a style,
 setting a value, redefining a builder. Those are all places, and what watches
 them does the rest.
 
-: make talk FORM='(sill/live:stir)'   # the same, from a shell
+: make talk FORM='(refresh)'   # the same, from a shell
 
 * Running it
 

@@ -4,19 +4,20 @@
   (:local-nicknames (#:g #:sill/graph) (#:sh #:sill/sh))
   (:export
    #:device #:defdevice #:defdriver #:devices #:device-class #:driver-for
-   #:needs #:announces #:refreshes #:arguments #:rows
-   #:reading #:readings #:stirred #:answered #:attend #:leave #:forget-all))
+   #:needs #:arguments #:readings #:generation #:attend #:close-devices
+   #:reader-names))
 (in-package #:sill/dev)
 
 (defvar *devices* (make-hash-table :test 'equal))
 (defvar *attending* nil)
+(defvar *reader-names* nil)
 
 (defclass device ()
-  ((name      :initarg :name      :reader name)
+  ((name :initarg :name :reader name)
    (arguments :initarg :arguments :reader arguments :initform nil)
-   (rows      :initform nil :accessor rows-of)
-   (stirred   :initform (g:value 0) :reader stirred)
-   (places    :initform (make-hash-table :test 'equal) :reader places)))
+   (rows :initform nil :accessor rows-of)
+   (generation :initform (g:make-cell 0) :reader generation)
+   (places :initform (make-hash-table :test 'equal) :reader places)))
 
 (defmethod print-object ((d device) stream)
   (print-unreadable-object (d stream :type t)
@@ -27,6 +28,8 @@
 (defgeneric refreshes (device) (:method ((d device)) nil))
 (defgeneric rows (device) (:method ((d device)) nil))
 (defgeneric read (device key) (:method ((d device) key) (declare (ignore key)) nil))
+(defgeneric fallback (device key)
+  (:method ((d device) key) (declare (ignore key)) nil))
 (defgeneric write (device key value)
   (:method ((d device) key value)
     (declare (ignore value))
@@ -43,6 +46,18 @@
                     (string-upcase (princ-to-string word)))
             :sill/dev)))
 
+;; A reading is a function, and the symbol that names it is what a widget binds
+;; to. Both have to be reachable from whatever package a config is in, so a
+;; reader that lands after the one package exists is published there too.
+(defun publish (name)
+  (pushnew name *reader-names*)
+  (export name :sill/dev)
+  (let ((p (find-package '#:sill)))
+    (when p (import name p) (export name p)))
+  name)
+
+(defun reader-names () *reader-names*)
+
 (defun device-class (name)
   (let* ((s (find-symbol (string-upcase (princ-to-string name)) :sill/dev))
          (c (and s (find-class s nil))))
@@ -57,17 +72,25 @@
   (unless (sb-mop:class-finalized-p class) (sb-mop:finalize-inheritance class))
   (sb-mop:class-prototype class))
 
-(defun %kind (d)
-  (find-if (lambda (c)
-             (member (find-class 'device) (sb-mop:class-direct-superclasses c)))
-           (sb-mop:class-precedence-list (class-of d))))
-
 (defun %ways (kind) (reverse (sb-mop:class-direct-subclasses kind)))
 
 (defun driver-for (class)
   (and class
        (find-if (lambda (c) (every #'sh:has (needs (%prototype c))))
                 (%ways class))))
+
+;;; What a driver's readings are written out of
+
+(defun clamped (v) (max 0 (min 100 v)))
+
+(defun runs (line)
+  (lambda (said) (declare (ignore said)) (sh:did "~a" line) t))
+
+(defun hands (&rest words)
+  (lambda (said) (apply #'sh:argv (append words (list said))) t))
+
+(defun said-or-nothing (said)
+  (when (plusp (length said)) said))
 
 (defmacro %taking (d takes form)
   (if takes
@@ -88,12 +111,16 @@
        ',class)))
 
 (defmacro %reads (word device key)
-  (let ((fname (%reader-name device word)))
+  (let ((fname (%reader-name device word))
+        (v (gensym "V")))
     `(eval-when (:compile-toplevel :load-toplevel :execute)
        (unless (fboundp ',fname)
          (setf (fdefinition ',fname)
-               (lambda () (reading ,(%said device) ,key))))
-       (export ',fname :sill/dev))))
+               (lambda () (g:value (reading ,(%said device) ,key))))
+         (setf (fdefinition '(setf ,fname))
+               (lambda (,v) (setf (g:value (reading ,(%said device) ,key)) ,v))))
+       (g:name-place ',fname (lambda () (reading ,(%said device) ,key)))
+       (publish ',fname))))
 
 (defmacro defdriver (name (&key needs announces refreshes takes rows) &body readings)
   (let* ((needs (if (listp needs) needs (list needs)))
@@ -116,12 +143,16 @@
                                                 :keyword))
                        (call-next-method)))))
        ,@(loop :for row :in readings
-               :append (destructuring-bind (word &key reads writes) row
+               :append (destructuring-bind (word &key reads writes else) row
                          (let ((key (intern (string-upcase (symbol-name word))
                                             :keyword)))
                            `((defmethod read ((,d ,class) (,n (eql ,key)))
                                (declare (ignore ,n) (ignorable ,d))
                                (%taking ,d ,takes ,reads))
+                             ,@(when else
+                                 `((defmethod fallback ((,d ,class) (,n (eql ,key)))
+                                     (declare (ignore ,n) (ignorable ,d))
+                                     ,else)))
                              ,@(when writes
                                  `((defmethod write ((,d ,class) (,n (eql ,key)) ,v)
                                      (declare (ignore ,n) (ignorable ,d))
@@ -135,22 +166,24 @@
 (defun %row (d key)
   (find (%said key) (rows-of d) :key #'first :test #'equal))
 
-(defun place (d key)
+(defun %place (d key)
   (or (gethash key (places d))
       (setf (gethash key (places d))
             (let ((row (%row d key)))
-              (g:derived (lambda ()
-                           (g:depend-on (stirred d))
-                           (if row
-                               (funcall (second row))
-                               (read d key)))
-                         (lambda (value)
-                           (let ((writes (and row (third row))))
-                             (if writes
-                                 (funcall writes value)
-                                 (write d key value)))
-                           (g:touch (stirred d))
-                           value))))))
+              (g:make-derived
+               (lambda ()
+                 (g:depend-on (generation d))
+                 (if row
+                     (funcall (second row))
+                     (let ((said (read d key)))
+                       (if (null said) (fallback d key) said))))
+               (lambda (value)
+                 (let ((writes (and row (third row))))
+                   (if writes
+                       (funcall writes value)
+                       (write d key value)))
+                 (g:touch (generation d))
+                 value))))))
 
 (defun device (what &rest arguments)
   (let ((name (%said what)))
@@ -165,7 +198,7 @@
 
 (defun reading (what key &rest arguments)
   (let ((d (apply #'device what arguments)))
-    (and d (place d key))))
+    (and d (%place d key))))
 
 (defun readings (what)
   (let ((d (device what)))
@@ -176,17 +209,17 @@
     (let* ((heard (sh:streaming line))
            (w (g:watch heard (lambda (of said)
                                (declare (ignore of said))
-                               (g:touch (stirred d)))
+                               (g:touch (generation d)))
                        :when :always
                        :name (format nil "~a<-~a" (name d) line))))
       (push (list :watch w) *attending*)))
   (let ((every (refreshes d)))
     (when every
-      (push (list :tick (g:repeat every (lambda () (g:touch (stirred d)))))
+      (push (list :tick (g:repeat every (lambda () (g:touch (generation d)))))
             *attending*)))
   d)
 
-(defun leave ()
+(defun close-devices ()
   (dolist (each *attending*)
     (destructuring-bind (kind it) each
       (ecase kind
@@ -194,4 +227,4 @@
         (:tick (g:cancel it)))))
   (setf *attending* nil)
   (clrhash *devices*)
-  (sh:forget-all))
+  (sh:quiet-all))

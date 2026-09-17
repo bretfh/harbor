@@ -16,7 +16,7 @@
 
 (defun %fire (w)
   (let* ((n (subject w))
-         (now (held n)))
+         (now (value n)))
     (when (or (eq (tells-when w) :always) (not (same now (was w))))
       (setf (was w) now)
       (handler-case (funcall (tells w) n now)
@@ -40,7 +40,7 @@
 (defun watch (subject tells &key name (when :on-change) every)
   (let ((w (make-instance 'watcher :subject subject :tells tells
                                    :name name :when when :every every)))
-    (setf (was w) (held subject))
+    (setf (was w) (value subject))
     (depend w subject)
     (when every
       (setf (tick-of w) (repeat every (lambda () (touch subject)))))
@@ -55,6 +55,6 @@
     (sb-ext:atomic-update *watchers* (lambda (had) (remove w had))))
   nil)
 
-(defun forget-all ()
+(defun unwatch-all ()
   (dolist (each *watchers*) (unwatch each))
   (setf *watchers* nil))

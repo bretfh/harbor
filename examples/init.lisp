@@ -1,56 +1,51 @@
 (in-package #:sill/user)
 
-;; The running window manager, open to an editor: sly-connect to 4005 and it
-;; is this image you are typing into. (live:stir) after redefining anything a
-;; surface is built out of -- nothing it read moved, so nothing else would say
-;; the code did.
-(live:start)
+;; The running window manager, open to an editor: sly-connect to 4005 and it is
+;; this image you are typing into. (refresh) after redefining anything a surface
+;; is built out of -- nothing it read moved, so nothing else would say the code
+;; did.
+(start-slynk)
 
 ;; What sill shows with no config at all, to start from.
-(desk:bring-up)
+(load-config (asdf:system-relative-pathname :sill "examples/desk.lisp"))
 
-;; A role is a class with one anchor method, so a config writes its own: this
-;; one is a strip along the bottom right, out of the way.
-(defclass ticker (overlay) ())
+;; A surface is four numbers: which edges it is anchored to and how far off
+;; each. This one is a strip along the bottom right, out of the way.
+(style ".ticker" :background-color (glass :bg) :border-radius (radius)
+                 :padding "8px 14px" :color (color :fg-dim))
 
-(defmethod shows ((r ticker)) :always)
-
-(defmethod anchor ((r ticker) width height)
-  (placing :edges '(:bottom :right) :width width :height height
-           :margin (inset :right 12 :bottom 12)))
-
-(style ".ticker" (list :background-color (css-glass :bg)
-                       :border-radius (css-rad) :padding "8px 14px"
-                       :color (color :fg-dim)))
-
-(defsurface ticker (:as 'ticker)
+(defsurface ticker (:bottom 12 :right 12 :visible t)
   (row :class "ticker" :spacing 8
        (label "up")
-       (label (format nil "~dh" (round (or (held (dev:sys-uptime)) 0) 3600)))))
+       (label (format nil "~dh" (round (sys-uptime) 3600)))))
 
-;; A layout is a class with one arrange method. This one gives the first window
-;; the left two thirds and stacks the rest down the right.
-(defclass two-thirds (wm:tall) ()
-  (:default-initargs :share 2/3))
+;; A layout is a class with one ARRANGE method. This one puts every window in
+;; one column down the left and leaves the right half empty to read in.
+(defclass margin-note (layout) ())
 
-(setf (g:held (wm:laying)) (make-instance 'two-thirds :gaps 6))
+(defmethod arrange ((l margin-note) ids (a area))
+  (let ((n (max 1 (length ids))))
+    (loop :for id :in ids
+          :for i :from 0
+          :collect (placed id :x (x a) :y (+ (y a) (* i (floor (height a) n)))
+                              :width (round (width a) 2)
+                              :height (floor (height a) n)))))
+
+(setf (layout) (tall :share 2/3 :gaps 6))
 
 ;; A mode is a class, and deriving one is deriving a class. What a chord does
 ;; is looked for in the mode in force and then in what it was derived from, so
 ;; this one keeps every global chord and says something more about two of them.
-(mode:define-mode reading (mode:mode))
+(define-mode reading (mode))
 
-(mode:global-set-key "s-t" (lambda () (setf (g:held (wm:laying)) (make-instance 'wm:tall))))
-(mode:global-set-key "s-f" (lambda () (setf (g:held (wm:laying)) (make-instance 'wm:full))))
-(mode:global-set-key "s-r" (lambda () (setf (mode:current-mode)
-                                            (if (typep (mode:current-mode) 'reading)
-                                                'mode:mode
-                                                'reading))))
+(setq-default 'terminal "foot")
+(setq-mode 'reading 'terminal "foot --font=Maple Mono NF:size=16")
 
-(mode:setq-default 'terminal "foot")
-(mode:setq-mode 'reading 'terminal "foot --font=Maple Mono NF:size=16")
+(global-set-key "s-t" '(setf (layout) (tall :gaps 6)))
+(global-set-key "s-f" '(setf (layout) (full)))
+(global-set-key "s-m" '(setf (layout) (make-instance 'margin-note :gaps 6)))
+(global-set-key "s-r" '(setf (current-mode)
+                        (if (typep (current-mode) 'reading) 'mode 'reading)))
 
-(mode:define-key 'reading "s-RET"
-  (lambda () (sh:run-line (mode:mode-value 'terminal))))
-(mode:define-key 'reading "s-f"
-  (lambda () (setf (g:held (wm:laying)) (make-instance 'wm:full :gaps 40))))
+(define-key 'reading "s-RET" '(run (mode-value 'terminal)))
+(define-key 'reading "s-f"   '(setf (layout) (full :gaps 40)))

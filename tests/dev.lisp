@@ -5,67 +5,80 @@
 
 (defvar *made-up* 1)
 
-(dev:defdevice probe :describes "a device this machine cannot possibly have")
+(defdevice probe :describes "a device this machine cannot possibly have")
 
-(dev:defdriver probe (:needs "no-such-program-anywhere")
+(defdriver probe (:needs "no-such-program-anywhere")
   (count :reads 0))
 
-(dev:defdriver probe ()
+(defdriver probe ()
   (count :reads *made-up*
-         :writes (lambda (said) (setf *made-up* said))))
+         :writes (lambda (said) (setf *made-up* said)))
+  (nothing :reads nil :else :instead))
 
 (test the-way-this-machine-has-is-the-one-that-answers
-  (let ((d (dev:device "probe")))
+  (let ((d (device "probe")))
     (is (not (null d)))
     (is (null (dev:needs d)))
     (setf *made-up* 7)
-    (is (= 7 (g:held (dev:probe-count))))))
+    (is (= 7 (probe-count)))))
 
-(test a-reading-is-worked-out-once-until-the-device-is-stirred
-  (let ((d (dev:device "probe")))
+(test a-reading-that-answers-nothing-answers-what-it-said-instead
+  (device "probe")
+  (is (eq :instead (probe-nothing))))
+
+(test a-reading-is-worked-out-once-until-the-device-moves-on
+  (let ((d (device "probe")))
     (setf *made-up* 1)
-    (g:touch (dev:stirred d))
-    (is (= 1 (g:held (dev:probe-count))))
+    (touch (generation d))
+    (is (= 1 (probe-count)))
     (setf *made-up* 2)
-    (is (= 1 (g:held (dev:probe-count))))
-    (g:touch (dev:stirred d))
-    (is (= 2 (g:held (dev:probe-count))))))
+    (is (= 1 (probe-count)))
+    (touch (generation d))
+    (is (= 2 (probe-count)))))
 
-(test writing-a-reading-reaches-the-machine-and-stirs-it
-  (dev:device "probe")
-  (setf (g:held (dev:probe-count)) 99)
+(test writing-a-reading-reaches-the-machine-and-moves-it-on
+  (device "probe")
+  (setf (probe-count) 99)
   (is (= 99 *made-up*))
-  (is (= 99 (g:held (dev:probe-count)))))
+  (is (= 99 (probe-count))))
+
+(test a-reading-answers-to-its-own-name
+  (device "probe")
+  (setf *made-up* 5)
+  (touch (generation (device "probe")))
+  (is (= 5 (value 'probe-count)))
+  (step-value 'probe-count 3 :low 0 :high 100)
+  (is (= 8 *made-up*)))
 
 (test a-widget-bound-to-a-reading-is-rebuilt-when-it-moves
-  (let* ((d (dev:device "probe"))
+  (let* ((d (device "probe"))
          (runs 0)
-         (s (ui:make-surface "meter"
-                             (lambda ()
-                               (incf runs)
-                               (ui:label (format nil "~d" (g:held (dev:probe-count)))))
-                             :as 'ui:panel)))
+         (s (create-surface "meter"
+                            (lambda ()
+                              (incf runs)
+                              (label (format nil "~d" (probe-count))))
+                            :top 8 :left 8)))
     (setf *made-up* 4)
-    (g:touch (dev:stirred d))
-    (is (string= "4" (ui:content (g:held (ui:tree s)))))
+    (touch (generation d))
+    (is (string= "4" (text (value (tree s)))))
     (let ((had runs))
-      (g:touch (dev:stirred d))
-      (g:held (ui:tree s))
+      (touch (generation d))
+      (value (tree s))
       (is (= had runs)))
-    (ui:forget-surface "meter")))
+    (forget-surface "meter")))
 
 (test what-the-machine-says-is-what-a-reading-says
-  (let ((hour (g:held (dev:clock-hour))))
+  (let ((hour (clock-hour)))
     (is (= 2 (length hour)))
     (is (every #'digit-char-p hour))
-    (is (<= 0 (g:held (dev:sys-ram)) 100))))
+    (is (<= 0 (sys-ram) 100))))
 
-(test a-line-that-keeps-talking-stirs-what-heard-it
-  (let* ((n (sh:streaming "for i in 1 2 3; do echo tick-$i; sleep 0.05; done; sleep 5"))
+(test a-line-that-keeps-talking-moves-what-heard-it
+  (let* ((n (streaming "for i in 1 2 3; do echo tick-$i; sleep 0.05; done; sleep 5"))
          (said nil)
-         (w (g:watch n (lambda (of now) (declare (ignore of)) (push now said))
-                     :when :always)))
+         (w (watch n (lambda (of now) (declare (ignore of)) (push now said))
+                   :when :always)))
     (loop :repeat 300 :until (>= (length said) 3) :do (sleep 0.01))
-    (g:unwatch w)
+    (unwatch w)
     (is (equal '("tick-1" "tick-2" "tick-3") (reverse said)))
-    (sh:forget-all)))
+    (sh:quiet-all)))

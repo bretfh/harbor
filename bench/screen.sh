@@ -60,7 +60,7 @@ env $env sbcl --dynamic-space-size 2048 --noinform --no-userinit \
   --eval '(handler-bind ((warning (function muffle-warning))) (asdf:load-system :sill/all))' \
   --eval '(setf sb-ext:*invoke-debugger-hook* (lambda (c h) (declare (ignore h)) (format t "~&BOOM: ~a~%" c) (sb-debug:print-backtrace :count 30) (finish-output) (sb-thread:abort-thread)))' \
   --eval "$boot" \
-  --eval '(sb-sys:enable-interrupt sb-unix:sigusr1 (lambda (&rest r) (declare (ignore r)) (setf (sill/graph:held (sill/ui:shown (sill/ui:surface "sound"))) t)))' \
+  --eval '(sb-sys:enable-interrupt sb-unix:sigusr1 (lambda (&rest r) (declare (ignore r)) (sill/ui:show "sound")))' \
   --eval '(loop (sleep 60))' >"$run/sill.log" 2>&1 &
 sill=$!
 

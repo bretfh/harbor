@@ -1,8 +1,8 @@
 (defpackage #:sill/live
   (:use #:cl)
   (:local-nicknames (#:g #:sill/graph) (#:ui #:sill/ui) (#:wl #:sill/wayland))
-  (:export #:start #:stop #:running-p #:*port* #:*interface*
-           #:stir #:on-wayland #:on-work #:screen))
+  (:export #:start-slynk #:stop-slynk #:slynk-running-p #:*port* #:*interface*
+           #:refresh #:on-wayland #:on-work #:current-screen))
 (in-package #:sill/live)
 
 ;;; A window manager you cannot talk to while it runs is one you can only
@@ -14,9 +14,9 @@
 (defvar *interface* "127.0.0.1")
 (defvar *running* nil)
 
-(defun running-p () (and *running* t))
+(defun slynk-running-p () (and *running* t))
 
-(defun start (&key (port *port*) (interface *interface*))
+(defun start-slynk (&key (port *port*) (interface *interface*))
   (unless *running*
     (funcall (uiop:find-symbol* :create-server :slynk)
              :port port :interface interface :dont-close t)
@@ -24,13 +24,13 @@
     (g:note "slynk is listening on ~a:~d" interface port))
   *running*)
 
-(defun stop ()
+(defun stop-slynk ()
   (when *running*
     (funcall (uiop:find-symbol* :stop-server :slynk) *running*)
     (setf *running* nil))
   nil)
 
-(defun screen () (first (wl:screens)))
+(defun current-screen () (first (wl:screens)))
 
 ;;; Which thread a form runs on. Every wayland proxy belongs to the wayland
 ;;; thread and nothing else may touch one; everything a surface is worked out
@@ -51,23 +51,23 @@
     (if broke (error broke) (values-list said))))
 
 (defmacro on-wayland (&body body)
-  `(let ((s (screen)))
+  `(let ((s (current-screen)))
      (if s
-         (%there (lambda (thunk) (wl:hand (wl:pump s) thunk))
+         (%there (lambda (thunk) (wl:on-wayland s thunk))
                  (lambda () ,@body) "the wayland thread")
          (progn ,@body))))
 
 (defmacro on-work (&body body)
-  `(let ((s (screen)))
+  `(let ((s (current-screen)))
      (if s
-         (%there (lambda (thunk) (wl:tell s thunk))
+         (%there (lambda (thunk) (wl:on-work s thunk))
                  (lambda () ,@body) "the work thread")
          (progn ,@body))))
 
 ;;; What a redefinition needs. Nothing a surface read has moved, so the memo
 ;;; still stands and the builder would not run again; this says the code did.
 
-(defun stir (&rest names)
+(defun refresh (&rest names)
   (g:forget (ui:faces))
   (g:forget (ui:sheet))
   (let ((all (if names

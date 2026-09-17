@@ -15,5 +15,3 @@
 (defdevice env :describes "the environment this image was started in")
 
 (defdriver env (:rows (%environment-rows)))
-
-(defun env (name) (reading "env" (princ-to-string name)))
