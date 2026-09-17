@@ -304,6 +304,16 @@
     (let ((fn (on-change w)) (v (value-at w col)))
       (when fn (lambda () (funcall fn v))))))
 
+;; the innermost scroll the pointer is over, which is what a wheel moves
+(defun scrolling-under (root line col)
+  (let ((found nil))
+    (labels ((walk (w)
+               (when (%covers w line col)
+                 (when (typep w 'scroll) (setf found w))
+                 (dolist (part (parts w)) (walk part)))))
+      (walk root))
+    found))
+
 (defun clicked-at (root line col)
   (let ((hit (under root line col)))
     (and hit (clicked hit col))))

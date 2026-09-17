@@ -14,10 +14,12 @@
    (width    :initarg :width    :accessor width :initform 0)
    (height    :initarg :height    :accessor height :initform 0)
    (kind    :initform nil     :accessor kind)
+   (grabs   :initform nil     :accessor grabs)
    (node :initform nil     :accessor node)
    (where   :initform nil     :accessor where)
    (dirty   :initform nil     :accessor dirty)
    (on-resize :initarg :on-resize :accessor on-resize :initform nil)
+   (on-mapped :initarg :on-mapped :accessor on-mapped :initform nil)
    (configuredp :initform nil :accessor configuredp)))
 
 (defun chromep (s) (eq :chrome (kind s)))
@@ -142,7 +144,10 @@
             (:configure (serial width height)
              (zwlr-layer-surface-v1.ack-configure it serial)
              (%sized s width height)
-             (paint s))
+             (paint s)
+             ;; a surface is mapped on its first configure, and not before:
+             ;; whatever it asked for on the way up is decided here.
+             (when (on-mapped s) (funcall (on-mapped s) s)))
             (:closed () (setf (configuredp s) nil)))
           (wl-proxy-hooks it))
     (wl-surface.commit surface)
@@ -187,6 +192,7 @@
 
 (defun open-pane (s where &key (windowp nil) (title "sill"))
   (let ((sh (shell s)))
+    (setf (grabs s) (and (ui:anchor-keyboard where) t))
     (when (plusp (ui:anchor-width where)) (setf (width s) (ui:anchor-width where)))
     (when (plusp (ui:anchor-height where)) (setf (height s) (ui:anchor-height where)))
     (setf (where s) where)

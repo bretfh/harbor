@@ -77,6 +77,14 @@ compositor hands over"
   :pathname "src/wm/"
   :components ((:file "arrange") (:file "chords") (:file "wm")))
 
+(asdf:defsystem #:sill/read
+  :description "Reading a line with completion: a surface that holds the
+keyboard, and a list that filters as you type"
+  :depends-on (#:sill/ui #:sill/mode #:sill/wayland)
+  :serial t
+  :pathname "src/read/"
+  :components ((:file "match") (:file "read") (:file "keys")))
+
 (asdf:defsystem #:sill/live
   :description "The running window manager, open to an editor"
   :depends-on (#:sill/wayland #:slynk)
@@ -89,7 +97,8 @@ compositor hands over"
   :author "Bret Horne"
   :license "GPL"
   :version "0.0.1"
-  :depends-on (#:sill/wm #:sill/dev #:sill/paint #:sill/live #:bordeaux-threads)
+  :depends-on (#:sill/wm #:sill/dev #:sill/paint #:sill/read #:sill/live
+               #:bordeaux-threads)
   :serial t
   :pathname "src/sill/"
   :components ((:file "sill"))
@@ -104,6 +113,6 @@ compositor hands over"
   :serial t
   :pathname "tests/"
   :components ((:file "suite") (:file "graph") (:file "sh") (:file "ui")
-               (:file "dev") (:file "mode") (:file "wm"))
+               (:file "dev") (:file "mode") (:file "wm") (:file "read"))
   :perform (asdf:test-op (o c)
              (uiop:symbol-call :sill/test :run-them)))

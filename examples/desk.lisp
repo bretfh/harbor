@@ -76,3 +76,25 @@
 (global-set-key "s-j"   '(window-next))
 (global-set-key "s-k"   '(window-previous))
 (global-set-key "s-w"   '(toggle "windows"))
+
+;;; Reading a line. The list is a place, so it filters as you type and
+;;; reshuffles as the world moves under it.
+
+(style ".read" :background-color (glass :bg) :border-radius (radius)
+               :padding "14px" :margin "120px"
+               :border-width "1px" :border-style "solid" :border-color (color :border))
+(style ".read-prompt" :color (color :fg-alt) :font-weight "bold" :padding "0 8px 0 0")
+(style ".read-query" :color (color :fg))
+(style ".read-caret" :color (color :accent) :font-weight "bold")
+(style ".read-line" :padding "0 0 8px 0")
+(style ".read-row" :padding "4px 8px" :border-radius (radius) :color (color :fg-dim))
+(style ".read-row.on" :background-color (color :accent) :color (color :accent-fg))
+(style ".read-count" :color (color :fg-dim) :font-size "11px" :padding "6px 0 0 0")
+
+(defun window-titles ()
+  (mapcar (lambda (w) (getf w :title)) (windows)))
+
+(global-set-key "s-x"
+  '(read-from "Window: " 'windows
+              :text (lambda (w) (getf w :title))
+              :on-choose (lambda (w) (window-focus (getf w :id)))))

@@ -44,6 +44,13 @@
    #:windows #:outputs #:current-window
    #:window-focus #:window-close #:window-next #:window-previous
    #:window-hide #:window-show #:end-session)
+  (:import-from #:sill/read
+   #:read-from #:readingp #:read-prompt #:read-query #:read-point
+   #:read-candidates #:read-chosen #:read-index #:read-backward #:read-forward
+   #:read-next #:read-previous #:read-accept #:read-cancel #:read-complete
+   #:read-insert #:read-delete-backward #:read-delete-forward
+   #:read-beginning #:read-end #:read-kill-line #:read-kill-word #:read-clear
+   #:matches #:score)
   (:import-from #:sill/live
    #:start-slynk #:stop-slynk #:slynk-running-p #:refresh
    #:on-wayland #:on-work #:current-screen)
@@ -89,6 +96,13 @@
    #:windows #:outputs #:current-window
    #:window-focus #:window-close #:window-next #:window-previous
    #:window-hide #:window-show #:end-session
+   ;; reading a line
+   #:read-from #:readingp #:read-prompt #:read-query #:read-point
+   #:read-candidates #:read-chosen #:read-index #:read-backward #:read-forward
+   #:read-next #:read-previous #:read-accept #:read-cancel #:read-complete
+   #:read-insert #:read-delete-backward #:read-delete-forward
+   #:read-beginning #:read-end #:read-kill-line #:read-kill-word #:read-clear
+   #:matches #:score
    ;; talking to it while it runs, and starting it
    #:start-slynk #:stop-slynk #:slynk-running-p #:refresh
    #:on-wayland #:on-work #:current-screen

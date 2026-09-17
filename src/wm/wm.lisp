@@ -19,6 +19,7 @@
    (layers  :initarg :layers  :accessor layers  :initform nil)
    (chords  :initarg :chords  :accessor chords-of :initform nil)
    (asking  :initform nil     :accessor asking)
+   (grabbed :initform nil     :accessor grabbed)
    (defaultp :initform nil    :accessor defaultp)
    (windows :initform nil     :accessor windows-of)
    (outputs :initform nil     :accessor outputs-of)
@@ -210,7 +211,9 @@
           (:window-interaction (window)
            (let ((it (%window-at w window)))
              (when it (setf (focused-of w) it (dirty w) t))
-             (river-seat-v1.focus-window proxy window)))
+             ;; while a surface of ours holds the keyboard, interacting with a
+             ;; window must not take it back
+             (unless (grabbed w) (river-seat-v1.focus-window proxy window))))
           (:shell-surface-interaction (shell-surface)
            (declare (ignore shell-surface)))
           (:pointer-enter (window) (declare (ignore window)))
@@ -236,6 +239,8 @@
 
 (defun %manage (w)
   (%default-output w)
+  ;; a surface of ours holds the keyboard: say so every cycle, because the
+  ;; surface is mapped a beat after it asked and focus is decided then
   (when (asking w) (%bind (chords-of w) (asking w)) (setf (asking w) nil))
   (%lay-out w)
   (river-window-manager-v1.manage-finish (manager w))
@@ -363,6 +368,20 @@
     (when (and (wl:chromep p) (wl:dirty p))
       (handler-case (wl:render p)
         (error (c) (g:note "on-render ~a: ~a" (wl:name p) c))))))
+
+;; A surface of ours wants the keyboard. Under river the window manager is what
+;; holds it, and that is us, so we put it down and pick it up again after.
+(defmethod wl:on-grab ((s wl:screen) wantedp)
+  (let ((w *wm*))
+    (when w
+      (setf (grabbed w) (and wantedp t))
+      (dolist (seat (seats w))
+        (if wantedp
+            (river-seat-v1.clear-focus seat)
+            (let ((it (focused-of w)))
+              (when it (river-seat-v1.focus-window seat (of it))))))
+      (cycle w)))
+  t)
 
 (defmethod wl:on-chord ((s wl:screen) said)
   (wl:on-work s

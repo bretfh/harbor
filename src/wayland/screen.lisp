@@ -6,10 +6,17 @@
 
 (defgeneric on-pointer (s sh &rest event))
 (defgeneric on-keyboard (s sh &rest event))
-(defgeneric on-key (s said))
+(defgeneric on-key (s said)
+  ;; nothing is reading until something above says so
+  (:method (s said) (declare (ignore s said)) nil))
 (defgeneric on-chord (s said))
 (defgeneric on-manage (s d) (:method (s d) (declare (ignore s d)) nil))
 (defgeneric on-render (s) (:method (s) (declare (ignore s)) nil))
+
+;; A surface that wants the keyboard can only have it if nothing else holds it,
+;; and under a compositor sill is itself managing, the thing holding it is
+;; sill. Whoever is doing the managing answers this.
+(defgeneric on-grab (s wantedp) (:method (s wantedp) (declare (ignore s wantedp)) nil))
 
 (defclass screen ()
   ((name    :initarg :name :reader name :initform "screen")
@@ -24,6 +31,7 @@
    (keys    :initform (make-keys) :reader keys)
    (pointer :initform (make-pointer) :reader pointer)
    (work-thread :initform nil :accessor work-thread)
+   (grabbing :initform nil :accessor grabbing)
    (queue   :initform nil  :accessor queue)
    (lock    :initform (bordeaux-threads:make-lock "sill/screen") :reader lock)
    (gate    :initform (bordeaux-threads:make-condition-variable) :reader gate)
@@ -58,6 +66,30 @@
           :do (handler-case (funcall thunk)
                 (error (c) (g:note "the screen: ~a" c)))))
 
+;; said again once the surface is actually mapped -- asking on the way up is
+;; too early for the compositor to have anything to give the keyboard to.
+;; and a turn later, not inside the event that mapped it: the compositor has
+;; not processed the buffer we attached until this dispatch is over, and it
+;; will not hand the keyboard to a surface it has not drawn yet.
+(defun %regrab (s)
+  (when (grabbing s) (on-grab s t)))
+
+(defun grabbing-pane (s)
+  (block nil
+    (maphash (lambda (name p) (declare (ignore name)) (when (grabs p) (return p)))
+             (open-panes s))
+    nil))
+
+(defun %grabbed (s)
+  (let ((wanted (block nil
+                  (maphash (lambda (name p) (declare (ignore name))
+                             (when (grabs p) (return t)))
+                           (open-panes s))
+                  nil)))
+    (unless (eq (and wanted t) (grabbing s))
+      (setf (grabbing s) (and wanted t))
+      (on-grab s (and wanted t)))))
+
 (defun %tree (it) (g:value (ui:tree it)))
 (defun %where (it) (g:value (ui:where it)))
 
@@ -74,7 +106,9 @@
     (when (and tree (null (gethash name (open-panes s))))
       (let ((p (make-instance 'pane
                               :name name :shell (shell s) :tree tree
-                              :on-resize (lambda (p) (%say-size s it p)))))
+                              :on-resize (lambda (p) (%say-size s it p))
+                              :on-mapped (lambda (p) (declare (ignore p))
+                                           (%regrab s)))))
         (setf (gethash name (open-panes s)) p)
         (multiple-value-bind (width height) (measure p)
           (setf (width p) width (height p) height)
@@ -86,6 +120,7 @@
                   (open-pane p where :windowp windowp
                                      :title (or (ui:title it) name))
                   (paint p)
+                  (%grabbed s)
                   (g:note "~a is up" name))))))))
 
 (defun %tree-moved (s it)
@@ -102,7 +137,7 @@
       (let ((p (gethash (ui:name it) (open-panes s))))
         (when p
           (remhash (ui:name it) (open-panes s))
-          (on-wayland s (lambda () (close-pane p)))))))
+          (on-wayland s (lambda () (close-pane p) (%grabbed s)))))))
 
 (defun %unlisten (s it)
   (let ((name (if (stringp it) it (ui:name it))))
@@ -137,7 +172,7 @@
     (cond ((not (ui:visiblep it))
            (when p
              (remhash (ui:name it) (open-panes s))
-             (on-wayland s (lambda () (close-pane p)))))
+             (on-wayland s (lambda () (close-pane p) (%grabbed s)))))
           (p (%rebind s it p))
           (t (%open-pane-for s it)))))
 
@@ -146,7 +181,8 @@
     (%unlisten s name)
     (remhash name (open-panes s))
     (when p
-      (on-wayland s (lambda () (close-pane p) (g:note "~a is gone" name))))))
+      (on-wayland s (lambda () (close-pane p) (%grabbed s)
+                          (g:note "~a is gone" name))))))
 
 (defun %open-all (s)
   (dolist (it (ui:surfaces)) (%surface-declared s it))
@@ -249,7 +285,9 @@
          (ecase state
            (:pressed (press s))
            (:released (release s)))))
-      (:axis (time-ms axis delta) (declare (ignore time-ms axis delta)))
+      (:axis (time-ms axis delta)
+       (declare (ignore time-ms))
+       (when (eq axis :vertical-scroll) (wheel s delta)))
       (:frame ()))))
 
 (defun over (s)
@@ -257,6 +295,20 @@
          (p (pointer-focus at)))
     (when (and p (tree p))
       (ui:under (tree p) (round (pointer-at-y at)) (round (pointer-at-x at))))))
+
+;; the wheel moves whatever scrolls under the pointer, and nothing else does:
+;; a scroll's offset is a slot, so this is the only thing that writes it.
+(defun wheel (s delta)
+  (let* ((at (pointer s))
+         (p (pointer-focus at)))
+    (when (and p (tree p))
+      (let ((found (ui:scrolling-under (tree p)
+                                       (round (pointer-at-y at))
+                                       (round (pointer-at-x at)))))
+        (when found
+          (setf (ui:offset found)
+                (max 0 (+ (ui:offset found) (round (* 3 delta)))))
+          (paint p))))))
 
 (defun press (s)
   (let ((found (over s)))
@@ -310,6 +362,3 @@
        (forget-held k))
       (:repeat-info (rate delay)
        (setf (keys-rate k) rate (keys-delay k) delay)))))
-
-(defmethod on-key ((s screen) said)
-  (on-work s (lambda () (g:note "on-key ~a" said))))

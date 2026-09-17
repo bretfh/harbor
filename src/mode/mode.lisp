@@ -103,6 +103,12 @@
 
 ;;; what a chord does when it is pressed, prefixes and all
 
+;; What an unbound chord does. Nothing, normally -- but something reading a
+;; line wants the key that is bound to nothing, and both the chords the
+;; compositor hands back and the keys a surface is given end up here, so this
+;; is the one place that has to know.
+(defvar *unbound* nil)
+
 (defun pending () (when *pending* (spelled *pending*)))
 
 (defun prefixp (chord &optional (it (current-mode)))
@@ -128,7 +134,8 @@
                   (sb-debug:print-backtrace :count 20 :stream *error-output*)))
                :taken)))
           ((prefixp chord it) (setf *pending* keys) :pending)
-          (t (setf *pending* nil) :unbound))))
+          (t (setf *pending* nil)
+             (or (and *unbound* (funcall *unbound* chord)) :unbound)))))
 
 ;;; values
 

@@ -4,10 +4,11 @@
   (:export
    #:key #:make-key #:parse-key #:chord #:spelled #:keysym-name
    #:key-sym #:key-ctrl #:key-meta #:key-shift #:key-super
+   #:self-inserting
    #:mode #:define-mode #:modes #:mode-named #:current-mode #:with-mode
    #:global-map #:global-set-key #:global-unset-key
    #:define-key #:undefine-key #:lookup-key #:keys-in-force #:chords-in-force
-   #:press #:pending #:prefixp
+   #:press #:pending #:prefixp #:*unbound*
    #:mode-value #:setq-mode #:setq-default))
 (in-package #:sill/mode)
 
@@ -75,6 +76,20 @@
                       (when (key-super k) (write-string "s-" s))
                       (write-string (key-sym k) s)))
                   (if (listp keys) keys (list keys)))))
+
+;;; What a chord puts in, if anything. A key with a modifier on it is a
+;;; command; a key without one that stands for a single character is that
+;;; character, and SPC is the space it is spelled out of.
+
+(defun self-inserting (spec)
+  (let ((keys (chord spec)))
+    (when (= 1 (length keys))
+      (let ((k (first keys)))
+        (unless (or (key-ctrl k) (key-meta k) (key-super k))
+          (let ((sym (key-sym k)))
+            (cond ((string= sym "SPC") " ")
+                  ((and (= 1 (length sym)) (graphic-char-p (char sym 0)))
+                   (if (key-shift k) (string-upcase sym) sym)))))))))
 
 (defun chord (spec)
   (let ((keys (remove "" (uiop:split-string spec :separator '(#\Space))

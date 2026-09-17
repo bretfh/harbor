@@ -19,6 +19,7 @@
    ;; what it is painted with
    #:medium #:text-size #:line-height #:measure #:lay #:paint
    #:restyle #:style-of #:with-pass #:under #:clicked #:clicked-at #:value-at
+   #:scrolling-under
    ;; how it looks
    #:face #:fg #:bg #:bold #:italic #:underline #:ink #:attrs #:in-force
    #:with-faces #:faces-in-force #:faces #:sheet
