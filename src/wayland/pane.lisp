@@ -134,6 +134,8 @@
     (zwlr-layer-surface-v1.set-size it (ui:anchor-width where)
                                     (ui:anchor-height where))
     (zwlr-layer-surface-v1.set-exclusive-zone it (ui:anchor-reserve where))
+    (when (ui:anchor-keyboard where)
+      (zwlr-layer-surface-v1.set-keyboard-interactivity it :exclusive))
     (destructuring-bind (top right bottom left) (ui:anchor-margin where)
       (zwlr-layer-surface-v1.set-margin it top right bottom left))
     (push (evelambda

@@ -8,9 +8,9 @@
 ;;; span when both of that axis's edges are anchored, and what the widgets
 ;;; measured otherwise.
 
-(defstruct (anchor (:constructor %anchor (edges width height reserve margin))
+(defstruct (anchor (:constructor %anchor (edges width height reserve margin keyboard))
                    (:copier nil))
-  edges width height reserve margin)
+  edges width height reserve margin keyboard)
 
 (defmethod print-object ((a anchor) stream)
   (print-unreadable-object (a stream :type t)
@@ -29,6 +29,7 @@
    (width   :initarg :width   :accessor width   :initform nil)
    (height  :initarg :height  :accessor height  :initform nil)
    (reserve :initarg :reserve :accessor reserve :initform nil)
+   (keyboard :initarg :keyboard :reader keyboardp :initform nil)
    (shown   :reader shown)
    (size    :reader size)
    (tree    :reader tree)
@@ -52,7 +53,8 @@
                                        ((and across (not down)) h)
                                        (t 0)))
                    (t asked))
-             (list (or u 0) (or r 0) (or b 0) (or l 0)))))
+             (list (or u 0) (or r 0) (or b 0) (or l 0))
+             (keyboardp s))))
 
 (defmethod initialize-instance :after ((s surface) &key (visible nil))
   (setf (slot-value s 'shown) (g:make-cell (and visible t)))

@@ -47,7 +47,6 @@
          (registry (wl-display.get-registry it)))
     (push (evlambda
            (:global (name interface version)
-                    (declare (ignore version))
                     (case (alexandria:when-let ((found (find-interface-named interface)))
                                                (class-name found))
                           (wl-compositor
@@ -55,8 +54,12 @@
                                                                   'wl-compositor 4)))
                           (wl-shm (setf (shm s) (wl-registry.bind registry name 'wl-shm 1)))
                           (zwlr-layer-shell-v1
+                           ;; v4 is what :on-demand needs; v1 only knows none
+                           ;; and exclusive, and a surface that wants the
+                           ;; keyboard wants it exclusively anyway.
                            (setf (layer s) (wl-registry.bind registry name
-                                                             'zwlr-layer-shell-v1 1)))
+                                                             'zwlr-layer-shell-v1
+                                                             (min version 4))))
                           (xdg-wm-base
                            (let ((base (wl-registry.bind registry name 'xdg-wm-base 1)))
                              (setf (toplevel s) base)

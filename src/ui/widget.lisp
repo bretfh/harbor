@@ -32,7 +32,7 @@
    #:show #:hide #:toggle
    #:reserve
    #:where #:anchor-edges #:anchor-width #:anchor-height #:anchor-reserve
-   #:anchor-margin #:on-declare #:on-forget))
+   #:anchor-margin #:anchor-keyboard #:keyboardp #:on-declare #:on-forget))
 (in-package #:sill/ui)
 
 (defclass widget ()
