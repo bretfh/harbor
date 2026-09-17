@@ -18,7 +18,7 @@
   ((manager :initarg :manager :reader manager)
    (layers  :initarg :layers  :accessor layers  :initform nil)
    (chords  :initarg :chords  :accessor chords-of :initform nil)
-   (wanted  :initform nil     :accessor wanted)
+   (asking  :initform nil     :accessor asking)
    (defaultp :initform nil    :accessor defaultp)
    (windows :initform nil     :accessor windows-of)
    (outputs :initform nil     :accessor outputs-of)
@@ -27,8 +27,6 @@
    (counter :initform 0       :accessor counter)
    (on-render :initarg :on-render :accessor on-render :initform nil)
    (dirty   :initform t       :accessor dirty)))
-
-(defun managingp (w) (and w (manager w) t))
 
 (defun %window (w proxy)
   (let ((it (make-instance 'window :of proxy :id (incf (counter w)))))
@@ -58,7 +56,7 @@
 (defun layout () (g:value *layout*))
 (defun (setf layout) (it) (setf (g:value *layout*) it))
 
-(defun %holds (w)
+(defun %publish (w)
   (setf (g:value *windows*)
         (loop :for each :in (reverse (windows-of w))
               :collect (list :id (id each) :title (title each)
@@ -197,8 +195,8 @@
           (wl-proxy-hooks proxy))
     out))
 
-(defun wants-chords (w chords)
-  (setf (wanted w) chords)
+(defun ask-for-chords (w chords)
+  (setf (asking w) chords)
   (when (manager w) (river-window-manager-v1.manage-dirty (manager w)))
   chords)
 
@@ -206,7 +204,7 @@
 
 (defun %seat-events (w proxy)
   (push proxy (seats w))
-  (attend (chords-of w) proxy)
+  (%attach (chords-of w) proxy)
   (push (evlambda
           (:wl-seat (name) (declare (ignore name)))
           (:window-interaction (window)
@@ -238,11 +236,11 @@
 
 (defun %manage (w)
   (%default-output w)
-  (when (wanted w) (ask-for (chords-of w) (wanted w)) (setf (wanted w) nil))
+  (when (asking w) (%bind (chords-of w) (asking w)) (setf (asking w) nil))
   (%lay-out w)
   (river-window-manager-v1.manage-finish (manager w))
   (when (dirty w)
-    (%holds w)
+    (%publish w)
     (setf (dirty w) nil)))
 
 (defun %focus (w id)
@@ -262,7 +260,7 @@
     (when (and all at)
       (%focus w (id (nth (mod (+ at by) (length all)) all))))))
 
-(defun take (w wants)
+(defun %request (w wants)
   (dolist (each wants w)
     (let ((verb (first each)) (arguments (rest each)))
       (case verb
@@ -305,7 +303,7 @@
     (wl-display-roundtrip it)
     (when found
       (let ((w (make-instance 'wm :manager found :layers layers
-                                  :chords (make-chords chords :told on-chord)
+                                  :chords (make-chords chords :handler on-chord)
                                   :on-render on-render)))
         (push (evlambda
                 (:window (window) (%window-events w (%window w window)))
@@ -333,9 +331,9 @@
 (defvar *watching* nil)
 (defvar *laid* nil)
 
-(defmethod wl:managing ((s wl:screen) d)
-  (let ((w (open-manager d :on-render (lambda () (wl:rendering s))
-                           :on-chord (lambda (said) (wl:chorded s said)))))
+(defmethod wl:on-manage ((s wl:screen) d)
+  (let ((w (open-manager d :on-render (lambda () (wl:on-render s))
+                           :on-chord (lambda (said) (wl:on-chord s said)))))
     (when w
       (setf *wm* w (wl:wm s) w)
       (setf (wl:chrome (wl:shell s)) (manager w))
@@ -346,9 +344,9 @@
             (g:watch (g:place 'mode:chords-in-force)
                      (lambda (of chords)
                        (declare (ignore of))
-                       (wl:on-wayland s (lambda () (wants-chords w chords))))
+                       (wl:on-wayland s (lambda () (ask-for-chords w chords))))
                      :name "wm<-chords"))
-      (wants-chords w (mode:chords-in-force))
+      (ask-for-chords w (mode:chords-in-force))
       ;; arrange runs inside a manage transaction, so a layout that moved has
       ;; to ask for one; nothing else would notice it had.
       (when *laid* (g:unwatch *laid*))
@@ -360,13 +358,13 @@
                      :name "wm<-layout")))
     w))
 
-(defmethod wl:rendering ((s wl:screen))
+(defmethod wl:on-render ((s wl:screen))
   (dolist (p (wl:panes s))
     (when (and (wl:chromep p) (wl:dirty p))
       (handler-case (wl:render p)
-        (error (c) (g:note "rendering ~a: ~a" (wl:name p) c))))))
+        (error (c) (g:note "on-render ~a: ~a" (wl:name p) c))))))
 
-(defmethod wl:chorded ((s wl:screen) said)
+(defmethod wl:on-chord ((s wl:screen) said)
   (wl:on-work s
               (lambda ()
                 (when said
@@ -387,14 +385,14 @@
 
 (defun window-close (&optional id)
   (let ((w *wm*))
-    (when w (if id (take w (list (list :focus id) (list :close))) (%close w)))))
+    (when w (if id (%request w (list (list :focus id) (list :close))) (%close w)))))
 
 (defun window-next () (let ((w *wm*)) (when w (%step w 1))))
 
 (defun window-previous () (let ((w *wm*)) (when w (%step w -1))))
 
 (defun window-hide (id)
-  (let ((w *wm*)) (when w (take w (list (list :hide id))))))
+  (let ((w *wm*)) (when w (%request w (list (list :hide id))))))
 
 (defun window-show (id)
-  (let ((w *wm*)) (when w (take w (list (list :show id))))))
+  (let ((w *wm*)) (when w (%request w (list (list :show id))))))

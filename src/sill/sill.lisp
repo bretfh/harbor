@@ -25,10 +25,10 @@
    #:text #:css-class-name #:hint #:hoveredp #:chosen #:expand
    #:background-color #:background-image #:border-radius #:font-size
    #:padding #:margin #:min-width #:min-height
-   #:top #:left #:bottom #:right #:width #:height #:placedp #:fraction
+   #:top #:left #:bottom #:right #:width #:height #:fraction
    #:spacing #:align #:low #:high #:track #:thickness #:diameter
    #:year #:month #:day #:path #:fixed-width #:fixed-height #:offset
-   #:confirming
+   #:confirm
    #:medium #:text-size #:measure #:lay #:paint #:restyle #:style-of
    #:face #:ink #:with-faces #:faces
    #:theme #:themes #:themed #:define-theme #:set-face #:active #:color #:metric
@@ -37,7 +37,7 @@
    #:surface #:surfaces #:defsurface #:defwindow #:create-surface
    #:forget-surface #:name #:tree #:size #:visiblep #:windowp #:title
    #:show #:hide #:toggle #:reserve #:where)
-  (:import-from #:sill/paint #:draw #:shot #:every-surface)
+  (:import-from #:sill/paint #:draw #:every-surface)
   (:import-from #:sill/wm
    #:layout #:tall #:wide #:full #:stacked #:arrange #:share #:gaps
    #:area #:placed #:x #:y #:id #:clip #:stacking
@@ -69,16 +69,16 @@
    #:text #:css-class-name #:hint #:hoveredp #:chosen #:expand
    #:background-color #:background-image #:border-radius #:font-size
    #:padding #:margin #:min-width #:min-height
-   #:top #:left #:bottom #:right #:width #:height #:placedp #:fraction
+   #:top #:left #:bottom #:right #:width #:height #:fraction
    #:spacing #:align #:low #:high #:track #:thickness #:diameter
    #:year #:month #:day #:path #:fixed-width #:fixed-height #:offset
-   #:confirming
+   #:confirm
    #:medium #:text-size #:measure #:lay #:paint #:restyle #:style-of
    #:face #:ink #:with-faces #:faces
    #:theme #:themes #:themed #:define-theme #:set-face #:active #:color #:metric
    #:style #:styles #:selector #:rules #:resolve #:classes
    #:glass #:mono #:radius #:hovered
-   #:draw #:shot #:every-surface
+   #:draw #:every-surface
    ;; surfaces
    #:surface #:surfaces #:defsurface #:defwindow #:create-surface
    #:forget-surface #:name #:tree #:size #:visiblep #:windowp #:title
@@ -92,7 +92,7 @@
    ;; talking to it while it runs, and starting it
    #:start-slynk #:stop-slynk #:slynk-running-p #:refresh
    #:on-wayland #:on-work #:current-screen
-   #:config-file #:load-config #:boot #:shutdown #:main))
+   #:config-file #:load-config #:boot #:shutdown #:leave #:main))
 
 ;; Every device reading is a function, and the symbol naming it is what a
 ;; widget binds to; both have to be reachable from here. The ones a config
@@ -167,9 +167,28 @@
   (sill/graph:stop-work)
   t)
 
+(defvar *leaving* (bordeaux-threads:make-semaphore))
+
+(defun leave ()
+  (bordeaux-threads:signal-semaphore *leaving*)
+  t)
+
+;; A session ends by being told to, and what sill leaves behind if nobody
+;; closes it is a tethered child per :tails line and four pool threads. The
+;; tether script would get the children on its own; the point of shutting down
+;; properly is that the compositor sees the surfaces go.
 (defun main ()
-  (boot)
-  (loop (sleep 60)))
+  (unwind-protect
+       (progn
+         (dolist (signal (list sb-unix:sigterm sb-unix:sigint sb-unix:sighup))
+           (sb-sys:enable-interrupt signal
+                                    (lambda (&rest ignore)
+                                      (declare (ignore ignore))
+                                      (leave))))
+         (boot)
+         (bordeaux-threads:wait-on-semaphore *leaving*))
+    (ignore-errors (shutdown)))
+  0)
 
 ;;; Where a config is written. :use #:cl and #:sill, and nothing else.
 

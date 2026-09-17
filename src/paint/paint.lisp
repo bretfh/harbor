@@ -2,7 +2,7 @@
   (:use #:cl)
   (:local-nicknames (#:ui #:sill/ui) (#:g #:sill/graph))
   (:export #:canvas #:context #:with-canvas #:rgb #:font #:size
-           #:draw #:every-surface #:shot))
+           #:draw #:every-surface))
 (in-package #:sill/paint)
 
 (defvar *font* "Maple Mono NF")
@@ -319,6 +319,3 @@
                                      into)
                                :width (max 16 (min width cw))
                                :height (max 16 (min height ch))))))))
-
-(defun shot (tree &key (path "/tmp/sill.png") (width 800) (height 600) (font 14))
-  (draw tree path :width width :height height :font font))

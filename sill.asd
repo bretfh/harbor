@@ -89,7 +89,7 @@ compositor hands over"
   :author "Bret Horne"
   :license "GPL"
   :version "0.0.1"
-  :depends-on (#:sill/wm #:sill/dev #:sill/paint #:sill/live)
+  :depends-on (#:sill/wm #:sill/dev #:sill/paint #:sill/live #:bordeaux-threads)
   :serial t
   :pathname "src/sill/"
   :components ((:file "sill"))

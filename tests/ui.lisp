@@ -153,3 +153,74 @@
     (toggle "probe-two")
     (is (null (visiblep "probe-two")))
     (forget-surface "probe-two")))
+
+(test a-selector-that-names-nothing-says-so
+  (signals error (style "bar" :padding "8px"))
+  (signals error (style ".pill, wrong" :padding "8px"))
+  (is (string= ".pill" (style ".pill" :padding "8px"))))
+
+(test a-rule-written-again-drops-the-earlier-one-and-goes-last
+  (style ".one" :color "#010101")
+  (style ".two" :color "#020202")
+  (style ".one" :color "#030303")
+  (let ((w (label "x" :class "one two")))
+    (after-laying (w)
+      ;; same specificity, so source order decides, and .one was written last
+      (is (equal '(3 3 3) (getf (style-of w) :color)))))
+  (style ".two" :color "#040404")
+  (let ((w (label "x" :class "one two")))
+    (after-laying (w)
+      (is (equal '(4 4 4) (getf (style-of w) :color))))))
+
+(test glass-says-which-colour-the-theme-is-missing
+  (define-theme :bare '(fg "#ffffff") '(radius 0) '((:default :fg fg)))
+  (let ((was (active)))
+    (setf (active) :bare)
+    (signals error (glass :bg-dim))
+    (setf (active) was)))
+
+(test a-surface-that-spans-both-axes-asks-for-neither-size
+  (let ((s (create-surface "paper" (lambda () (label "x"))
+                           :top 0 :left 0 :right 0 :bottom 0)))
+    (setf (value (size s)) (list :width 120 :height 40))
+    (let ((a (value (where s))))
+      (is (equal '(:top :left :bottom :right) (ui:anchor-edges a)))
+      (is (= 0 (ui:anchor-width a)))
+      (is (= 0 (ui:anchor-height a))))
+    (forget-surface "paper")))
+
+(test a-size-that-is-given-is-the-size
+  (let ((s (create-surface "fixed" (lambda () (label "x"))
+                           :left 0 :top 0 :bottom 0 :width 56 :reserve 40)))
+    (setf (value (size s)) (list :width 120 :height 720))
+    (let ((a (value (where s))))
+      (is (= 56 (ui:anchor-width a)))
+      (is (= 40 (ui:anchor-reserve a))))
+    (forget-surface "fixed")))
+
+(test a-surface-anchored-to-nothing-is-as-big-as-it-measured
+  (let ((s (create-surface "loose" (lambda () (label "x")))))
+    (setf (value (size s)) (list :width 90 :height 30))
+    (let ((a (value (where s))))
+      (is (null (ui:anchor-edges a)))
+      (is (= 90 (ui:anchor-width a)))
+      (is (= 30 (ui:anchor-height a)))
+      (is (= 0 (ui:anchor-reserve a))))
+    (forget-surface "loose")))
+
+(test what-asks-before-it-does-it-puts-a-surface-up-and-runs-on-yes
+  (let* ((did nil)
+         (w (button :on-click (lambda () (setf did t)) :confirm "Really?"
+                    (label "go"))))
+    (funcall (on-click w))
+    (let ((s (surface "confirm")))
+      (is (not (null s)))
+      (is (visiblep s))
+      (is (null did))
+      ;; the tree it builds carries the question
+      (let ((asked (value (tree s))))
+        (is (search "Really?" (text (first (parts asked))))))
+      (funcall (on-click (second (parts (second (parts (value (tree s))))))))
+      (is (eq t did))
+      (is (null (visiblep s))))
+    (forget-surface "confirm")))

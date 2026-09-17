@@ -8,9 +8,9 @@
    (seat   :initform nil  :accessor seat)
    (eating :initform nil  :accessor eating)
    (bound  :initform nil  :accessor bound-of)
-   (told   :initarg :told :accessor told :initform nil)))
+   (handler :initarg :handler :accessor handler :initform nil)))
 
-(defun make-chords (of &key told) (make-instance 'chords :of of :told told))
+(defun make-chords (of &key handler) (make-instance 'chords :of of :handler handler))
 
 (defun usablep (c) (and c (of c) t))
 
@@ -31,29 +31,29 @@
       (dolist (k (mode:chord chord))
         (pushnew k all :test #'eq)))))
 
-(defun attend (c proxy)
+(defun %attach (c proxy)
   (when (and (usablep c) (null (seat c)))
     (setf (seat c) proxy)
     (setf (eating c)
           (ignore-errors
             (river-xkb-bindings-v1.get-seat (of c) proxy)))
     (when (eating c)
-      (push (evlambda (:ate-unbound-key () (%said c nil)))
+      (push (evlambda (:ate-unbound-key () (%fire c nil)))
             (wl-proxy-hooks (eating c)))))
   c)
 
-(defun %said (c k)
-  (when (told c) (funcall (told c) (and k (mode:spelled (list k))))))
+(defun %fire (c k)
+  (when (handler c) (funcall (handler c) (and k (mode:spelled (list k))))))
 
-(defun forget (c)
+(defun %unbind (c)
   (dolist (each (bound-of c))
     (ignore-errors
       (river-xkb-binding-v1.destroy (cdr each))))
   (setf (bound-of c) nil))
 
-(defun ask-for (c chords)
+(defun %bind (c chords)
   (when (and (usablep c) (seat c))
-    (forget c)
+    (%unbind c)
     (dolist (k (every-key chords))
       (let ((sym (keysym k)))
         (when sym
@@ -61,7 +61,7 @@
                      (of c) (seat c) sym (mask k))))
             (push (cons k it) (bound-of c))
             (push (evlambda
-                    (:pressed () (%said c k))
+                    (:pressed () (%fire c k))
                     (:released () nil)
                     (:stop-repeat () nil))
                   (wl-proxy-hooks it))

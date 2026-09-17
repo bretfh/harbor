@@ -2,7 +2,6 @@
 
 (defvar *styles* nil)
 (defvar *sizes* nil)
-(defvar *hover* nil)
 
 (defclass medium () ())
 
@@ -20,8 +19,7 @@
 
 (defun restyle (root &optional chain)
   (labels ((walk (w chain)
-             (let* ((classes (append (classes (css-class-name w))
-                                     (and (chosen w) (list "sel"))))
+             (let* ((classes (classes (css-class-name w)))
                     (full (append chain (list classes))))
                (when *styles*
                  (setf (gethash w *styles*) (resolve full :hover (hoveredp w))))
@@ -290,9 +288,7 @@
   (:method ((w choice) line col)
     (when (%covers w line col) (or (call-next-method) w)))
   (:method ((w slider) line col) (when (%covers w line col) w))
-  (:method ((w scroll) line col) (when (%covers w line col) (call-next-method)))
-  (:method ((w label) line col)
-    (when (and (on-change w) (%covers w line col)) w)))
+  (:method ((w scroll) line col) (when (%covers w line col) (call-next-method))))
 
 (defun value-at (w col)
   (let* ((n (max 1 (width w)))

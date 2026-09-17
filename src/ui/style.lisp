@@ -27,13 +27,22 @@
                  :pseudo pseudo)))
         (t nil)))
 
+;; sill draws widgets, not elements, so what a rule can name is a class, a
+;; chain of them, or *. A word with no dot in it names nothing and is a typo
+;; -- it used to compile to no rule at all and say nothing about it.
 (defun segments (s)
   (let ((segments (mapcar #'%segment (%words s))))
-    (unless (member nil segments) segments)))
+    (when (member nil segments)
+      (error "~s is not a selector sill can match: a class starts with a dot." s))
+    segments))
 
 (defun %group (text)
-  (remove nil (mapcar (lambda (g) (segments (string-trim " " g)))
-                      (uiop:split-string text :separator '(#\,)))))
+  (mapcar (lambda (g) (segments (string-trim " " g)))
+          (uiop:split-string text :separator '(#\,))))
+
+;; read where the rule is written, not where the sheet is worked out: a rule
+;; that threw inside the sheet would take every other rule down with it.
+(defun %readable (text) (%group text) text)
 
 (defun specificity (segments)
   (list (length segments)
@@ -224,8 +233,14 @@
 
 (defvar *rules* (g:make-cell nil))
 
+;; a theme a config wrote may name only the roles it uses, and the built-in
+;; cascade is not allowed to be the thing that breaks it.
+(defun %tone (role else)
+  (or (%role (theme-palette (themed (active))) role) else))
+
 (defun glass (role &optional (a (metric :opacity 0.4)))
-  (let ((rgb (unhex (color role))))
+  (let ((rgb (or (unhex (%tone role nil))
+                 (error "the active theme has no colour ~s to make glass of." role))))
     (format nil "rgba(~d, ~d, ~d, ~a)" (first rgb) (second rgb) (third rgb) a)))
 
 (defun radius () (format nil "~apx" (metric :radius 8)))
@@ -240,24 +255,23 @@
 (defun styles () (value *rules*))
 
 (defun style (selector &rest properties)
-  (first (put-rules (list (list selector properties)))))
+  (put-rules (list (list selector properties)))
+  (selector selector))
 
 ;; ten rules that each say :hover is ten times the same word; this says it once.
 (defun hovered (&rest selectors)
   (format nil "~{~a:hover~^, ~}" selectors))
 
+;; source order breaks ties, so a rule written again drops the earlier one and
+;; goes last -- the same thing a second declaration means in css.
 (defun put-rules (pairs)
-  (let ((had (value *rules*)))
-    (dolist (each pairs)
-      (let ((text (selector (first each))))
-        (setf had (append (remove text had :key #'first :test #'string=)
-                          (list (list text (second each)))))))
-    (setf (value *rules*) had)))
-
-;; a theme a config wrote may name only the roles it uses, and the built-in
-;; cascade is not allowed to be the thing that breaks it.
-(defun %tone (role else)
-  (or (%role (theme-palette (themed (active))) role) else))
+  (let* ((had (value *rules*))
+         (now (loop :for (sel props) :in pairs
+                    :collect (list (%readable (selector sel)) props)))
+         (named (mapcar #'first now))
+         (kept (remove-if (lambda (rule) (member (first rule) named :test #'string=))
+                          had)))
+    (setf (value *rules*) (append kept now))))
 
 (defun built-in ()
   (list

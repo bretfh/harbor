@@ -11,11 +11,11 @@
    #:text #:value #:css-class-name #:hint #:hoveredp #:chosen #:expand
    #:background-color #:background-image #:border-radius #:font-size
    #:padding #:margin #:min-width #:min-height
-   #:top #:left #:bottom #:right #:width #:height #:placedp #:fraction
+   #:top #:left #:bottom #:right #:width #:height #:fraction
    #:upright #:spacing #:align #:offset #:fixed-width #:fixed-height
    #:before #:after #:low #:high #:track #:thickness #:diameter
    #:year #:month #:day #:path #:start #:middle #:end
-   #:confirming #:asking
+   #:confirm
    ;; what it is painted with
    #:medium #:text-size #:line-height #:measure #:lay #:paint
    #:restyle #:style-of #:with-pass #:under #:clicked #:clicked-at #:value-at
@@ -32,7 +32,7 @@
    #:show #:hide #:toggle
    #:reserve
    #:where #:anchor-edges #:anchor-width #:anchor-height #:anchor-reserve
-   #:anchor-margin #:declared #:forgotten))
+   #:anchor-margin #:on-declare #:on-forget))
 (in-package #:sill/ui)
 
 (defclass widget ()
@@ -59,8 +59,7 @@
    (right   :initform 0 :accessor right)))
 
 (defclass label (widget)
-  ((text :initarg :text :accessor text :initform "")
-   (on-change :initarg :on-change :accessor on-change :initform nil)))
+  ((text :initarg :text :accessor text :initform "")))
 
 (defclass rule (widget)
   ((glyph   :initarg :glyph   :accessor rule-glyph :initform (code-char #x2500))
@@ -126,9 +125,6 @@
 (defmethod parts ((w centerbox))
   (remove nil (list (start w) (middle w) (end w))))
 
-(defun placedp (w)
-  (or (plusp (right w)) (plusp (bottom w))))
-
 (defgeneric width (w)
   (:method ((w widget)) (- (right w) (left w))))
 
@@ -167,7 +163,7 @@
 ;;; the first part is a property.
 
 ;; what asks is in surface.lisp, which needs what is below this.
-(defgeneric confirming (question thunk))
+(defgeneric confirm (question thunk))
 
 (defun glyph (code)
   (if (integerp code) (string (code-char code)) (princ-to-string code)))
@@ -177,7 +173,7 @@
         (ask (getf props :confirm)))
     (cond ((null thunk) nil)
           ((null ask) thunk)
-          (t (lambda () (confirming ask thunk))))))
+          (t (lambda () (confirm ask thunk))))))
 
 (defun %without (props &rest keys)
   (loop :for (k v) :on props :by #'cddr

@@ -34,7 +34,7 @@
 
 ;;; Which thread a form runs on. Every wayland proxy belongs to the wayland
 ;;; thread and nothing else may touch one; everything a surface is worked out
-;;; from belongs to the work thread. A form typed at an editor is on neither.
+;;; from belongs to the work thread. A form on-key at an editor is on neither.
 
 (defun %there (hand thunk what)
   (let ((gate (bordeaux-threads:make-semaphore))

@@ -15,13 +15,13 @@
     (sb-bsd-sockets:socket-make-stream s :input t :output t :element-type 'character
                                          :external-format :utf-8)))
 
-(defun say (stream text)
+(defun %send (stream text)
   (format stream "~6,'0x~a" (length text) text)
   (force-output stream))
 
-(defun hear (stream)
+(defun %read (stream)
   (let ((head (make-string 6)))
-    (unless (= 6 (read-sequence head stream)) (return-from hear nil))
+    (unless (= 6 (read-sequence head stream)) (return-from %read nil))
     (let* ((n (parse-integer head :radix 16))
            (body (make-string n)))
       (read-sequence body stream)
@@ -53,9 +53,9 @@
        (form (or (uiop:getenv "FORM") "(+ 1 2)"))
        (in (or (uiop:getenv "IN") "SILL/USER"))
        (stream (connect port)))
-  (say stream (format nil "(:emacs-rex (slynk:interactive-eval ~a) ~a t 1)"
+  (%send stream (format nil "(:emacs-rex (slynk:interactive-eval ~a) ~a t 1)"
                       (quoted form) (quoted in)))
-  (loop :for said := (hear stream)
+  (loop :for said := (%read stream)
         :while said
         :do (let ((ok (search "(:return (:ok " said))
                   (no (search "(:return (:abort" said)))

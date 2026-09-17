@@ -2,29 +2,32 @@
 
 (defvar *screens* nil)
 
-(defgeneric pointing (s sh &rest event))
-(defgeneric keyboard-said (s sh &rest event))
-(defgeneric typed (s said))
-(defgeneric chorded (s said))
-(defgeneric managing (s d) (:method (s d) (declare (ignore s d)) nil))
-(defgeneric rendering (s) (:method (s) (declare (ignore s)) nil))
+(defconstant +left+ #x110)
+
+(defgeneric on-pointer (s sh &rest event))
+(defgeneric on-keyboard (s sh &rest event))
+(defgeneric on-key (s said))
+(defgeneric on-chord (s said))
+(defgeneric on-manage (s d) (:method (s d) (declare (ignore s d)) nil))
+(defgeneric on-render (s) (:method (s) (declare (ignore s)) nil))
 
 (defclass screen ()
   ((name    :initarg :name :reader name :initform "screen")
    (display :initform nil  :accessor display)
    (shell   :initform nil  :accessor shell)
    (pump    :initform nil  :accessor pump)
-   (up      :initform (make-hash-table :test 'equal :synchronized t) :reader up)
+   (open-panes :initform (make-hash-table :test 'equal :synchronized t)
+               :reader open-panes)
    (watching :initform (make-hash-table :test 'equal :synchronized t)
              :reader watching)
    (wm      :initform nil  :accessor wm)
    (keys    :initform (make-keys) :reader keys)
    (pointer :initform (make-pointer) :reader pointer)
-   (says    :initform nil  :accessor says)
+   (work-thread :initform nil :accessor work-thread)
    (queue   :initform nil  :accessor queue)
    (lock    :initform (bordeaux-threads:make-lock "sill/screen") :reader lock)
    (gate    :initform (bordeaux-threads:make-condition-variable) :reader gate)
-   (thread  :initform nil  :accessor thread-of)
+   (thread  :initform nil  :accessor thread)
    (done    :initform nil  :accessor done)))
 
 (defun availablep () (and (uiop:getenv "WAYLAND_DISPLAY") t))
@@ -33,7 +36,7 @@
 
 (defun panes (s)
   (let ((all nil))
-    (maphash (lambda (name p) (declare (ignore name)) (push p all)) (up s))
+    (maphash (lambda (name p) (declare (ignore name)) (push p all)) (open-panes s))
     all))
 
 (defun on-work (s thunk)
@@ -56,7 +59,6 @@
                 (error (c) (g:note "the screen: ~a" c)))))
 
 (defun %tree (it) (g:value (ui:tree it)))
-(defun %shownp (it) (ui:visiblep it))
 (defun %where (it) (g:value (ui:where it)))
 
 (defun %say-size (s it p &key now)
@@ -66,18 +68,14 @@
                (setf (g:value (ui:size it)) said))))
       (if now (put) (on-work s #'put)))))
 
-(defun %shows (s p)
-  (declare (ignore s))
-  (paint p))
-
-(defun open-one (s it)
+(defun %open-pane-for (s it)
   (let ((name (ui:name it))
         (tree (%tree it)))
-    (when (and tree (null (gethash name (up s))))
+    (when (and tree (null (gethash name (open-panes s))))
       (let ((p (make-instance 'pane
                               :name name :shell (shell s) :tree tree
                               :on-resize (lambda (p) (%say-size s it p)))))
-        (setf (gethash name (up s)) p)
+        (setf (gethash name (open-panes s)) p)
         (multiple-value-bind (width height) (measure p)
           (setf (width p) width (height p) height)
           (%say-size s it p :now t))
@@ -87,23 +85,23 @@
                 (lambda ()
                   (open-pane p where :windowp windowp
                                      :title (or (ui:title it) name))
-                  (%shows s p)
+                  (paint p)
                   (g:note "~a is up" name))))))))
 
-(defun moved (s it)
-  (let ((p (gethash (ui:name it) (up s)))
+(defun %tree-moved (s it)
+  (let ((p (gethash (ui:name it) (open-panes s)))
         (tree (%tree it)))
     (cond ((and p tree)
-           (on-wayland s (lambda () (setf (tree p) tree) (%shows s p))))
-          ((and (null p) tree (%shownp it)) (open-one s it))
+           (on-wayland s (lambda () (setf (tree p) tree) (paint p))))
+          ((and (null p) tree (ui:visiblep it)) (%open-pane-for s it))
           (t nil))))
 
-(defun toggled (s it)
-  (if (%shownp it)
-      (unless (gethash (ui:name it) (up s)) (open-one s it))
-      (let ((p (gethash (ui:name it) (up s))))
+(defun %shown-moved (s it)
+  (if (ui:visiblep it)
+      (unless (gethash (ui:name it) (open-panes s)) (%open-pane-for s it))
+      (let ((p (gethash (ui:name it) (open-panes s))))
         (when p
-          (remhash (ui:name it) (up s))
+          (remhash (ui:name it) (open-panes s))
           (on-wayland s (lambda () (close-pane p)))))))
 
 (defun %unlisten (s it)
@@ -118,46 +116,46 @@
         (list (g:watch (ui:tree it)
                        (lambda (of said)
                          (declare (ignore of said))
-                         (moved s it))
+                         (%tree-moved s it))
                        :when :always
                        :name (format nil "screen<-~a" (ui:name it)))
               (g:watch (ui:shown it)
                        (lambda (of said)
                          (declare (ignore of said))
-                         (toggled s it))
+                         (%shown-moved s it))
                        :name (format nil "screen<-~a shown" (ui:name it))))))
 
-(defun %rebound (s it p)
+(defun %rebind (s it p)
   (%say-size s it p :now t)
   (let ((tree (%tree it)))
     (when tree
-      (on-wayland s (lambda () (setf (tree p) tree) (%shows s p))))))
+      (on-wayland s (lambda () (setf (tree p) tree) (paint p))))))
 
-(defun took-up (s it)
+(defun %surface-declared (s it)
   (%listen s it)
-  (let ((p (gethash (ui:name it) (up s))))
-    (cond ((not (%shownp it))
+  (let ((p (gethash (ui:name it) (open-panes s))))
+    (cond ((not (ui:visiblep it))
            (when p
-             (remhash (ui:name it) (up s))
+             (remhash (ui:name it) (open-panes s))
              (on-wayland s (lambda () (close-pane p)))))
-          (p (%rebound s it p))
-          (t (open-one s it)))))
+          (p (%rebind s it p))
+          (t (%open-pane-for s it)))))
 
-(defun let-go (s name)
-  (let ((p (gethash name (up s))))
+(defun %surface-forgotten (s name)
+  (let ((p (gethash name (open-panes s))))
     (%unlisten s name)
-    (remhash name (up s))
+    (remhash name (open-panes s))
     (when p
       (on-wayland s (lambda () (close-pane p) (g:note "~a is gone" name))))))
 
-(defun %take-up (s)
-  (dolist (it (ui:surfaces)) (took-up s it))
-  (g:note "~d surface~:p up" (hash-table-count (up s)))
+(defun %open-all (s)
+  (dolist (it (ui:surfaces)) (%surface-declared s it))
+  (g:note "~d surface~:p up" (hash-table-count (open-panes s)))
   s)
 
 (defun %tick (s)
   (let ((again (repeating (keys s))))
-    (when again (typed s again))))
+    (when again (on-key s again))))
 
 (defun %loop (s)
   (let ((d (display s)))
@@ -174,14 +172,14 @@
           (pump s) (make-pump))
     (setf (shell s) (open-shell d
                                    :on-pointer (lambda (sh &rest e)
-                                                 (apply #'pointing s sh e))
+                                                 (apply #'on-pointer s sh e))
                                    :on-keyboard (lambda (sh &rest e)
-                                                  (apply #'keyboard-said s sh e))))
-    (managing s d)
-    (setf (says s) (bordeaux-threads:make-thread
+                                                  (apply #'on-keyboard s sh e))))
+    (on-manage s d)
+    (setf (work-thread s) (bordeaux-threads:make-thread
                     (lambda () (%working s))
                     :name (format nil "~a-work" (name s))))
-    (%take-up s)
+    (%open-all s)
     s))
 
 (defun %shut (s)
@@ -190,10 +188,13 @@
   (maphash (lambda (name p)
              (declare (ignore name))
              (ignore-errors (close-pane p)))
-           (up s))
-  (clrhash (up s))
+           (open-panes s))
+  (clrhash (open-panes s))
   (bordeaux-threads:with-lock-held ((lock s))
     (bordeaux-threads:condition-notify (gate s)))
+  (when (work-thread s)
+    (ignore-errors (bordeaux-threads:join-thread (work-thread s)))
+    (setf (work-thread s) nil))
   (when (pump s) (close-pump (pump s)))
   (when (display s) (ignore-errors (disconnect (display s))))
   (setf (display s) nil (shell s) nil (wm s) nil)
@@ -202,7 +203,7 @@
 (defun open-screen (&key (name "screen"))
   (let ((s (make-instance 'screen :name name)))
     (push s *screens*)
-    (setf (thread-of s)
+    (setf (thread s)
           (bordeaux-threads:make-thread
            (lambda ()
              (unwind-protect (progn (%attend s) (%loop s))
@@ -215,26 +216,24 @@
     (when s
       (setf (done s) t)
       (when (pump s) (ignore-errors (wake (pump s))))
-      (ignore-errors (bordeaux-threads:join-thread (thread-of s)))
+      (ignore-errors (bordeaux-threads:join-thread (thread s)))
       (setf *screens* (remove s *screens*)))
     s))
 
-(defmethod ui:declared ((it ui:surface))
+(defmethod ui:on-declare ((it ui:surface))
   (let ((s (first *screens*)))
-    (when s (on-work s (lambda () (took-up s it))))))
+    (when s (on-work s (lambda () (%surface-declared s it))))))
 
-(defmethod ui:forgotten ((it ui:surface))
+(defmethod ui:on-forget ((it ui:surface))
   (let ((s (first *screens*)))
-    (when s (on-work s (lambda () (let-go s (ui:name it)))))))
+    (when s (on-work s (lambda () (%surface-forgotten s (ui:name it)))))))
 
-(defconstant +left+ #x110)
-
-(defmethod pointing ((s screen) sh &rest event)
+(defmethod on-pointer ((s screen) sh &rest event)
   (let ((at (pointer s)))
     (event-case event
       (:enter (serial surface x y)
        (setf (pointer-serial at) serial
-             (pointer-focus at) (at-surface sh surface)
+             (pointer-focus at) (pane-at sh surface)
              (pointer-at-x at) x
              (pointer-at-y at) y))
       (:motion (time-ms x y)
@@ -289,7 +288,7 @@
                                   (round (pointer-at-x at)))))
         (when thunk (on-work s thunk))))))
 
-(defmethod keyboard-said ((s screen) sh &rest event)
+(defmethod on-keyboard ((s screen) sh &rest event)
   (declare (ignore sh))
   (let ((k (keys s)))
     (event-case event
@@ -303,7 +302,7 @@
        (declare (ignore serial time-ms))
        (case state
          (:pressed (let ((said (pressed k key)))
-                     (when said (typed s said))))
+                     (when said (on-key s said))))
          (:released (released k key))))
       (:enter (serial surface keys) (declare (ignore serial surface keys)))
       (:leave (serial surface)
@@ -312,5 +311,5 @@
       (:repeat-info (rate delay)
        (setf (keys-rate k) rate (keys-delay k) delay)))))
 
-(defmethod typed ((s screen) said)
-  (on-work s (lambda () (g:note "typed ~a" said))))
+(defmethod on-key ((s screen) said)
+  (on-work s (lambda () (g:note "on-key ~a" said))))

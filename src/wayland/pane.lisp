@@ -9,13 +9,12 @@
   ((name :initarg :name    :reader name)
    (shell   :initarg :shell   :reader shell)
    (surface :initform nil     :accessor surface)
-   (took    :initform nil     :accessor took)
+   (proxy    :initform nil     :accessor proxy)
    (tree    :initarg :tree    :accessor tree :initform nil)
    (width    :initarg :width    :accessor width :initform 0)
    (height    :initarg :height    :accessor height :initform 0)
-   (hover   :initform nil     :accessor hover)
    (kind    :initform nil     :accessor kind)
-   (node-of :initform nil     :accessor node-of)
+   (node :initform nil     :accessor node)
    (where   :initform nil     :accessor where)
    (dirty   :initform nil     :accessor dirty)
    (on-resize :initarg :on-resize :accessor on-resize :initform nil)
@@ -94,10 +93,10 @@
         (t (%blit s))))
 
 (defun render (s)
-  (when (and (chromep s) (took s))
-    (river-shell-surface-v1.sync-next-commit (took s))
+  (when (and (chromep s) (proxy s))
+    (river-shell-surface-v1.sync-next-commit (proxy s))
     (%blit s)
-    (let ((node (node-of s))
+    (let ((node (node s))
           (where (where s)))
       (when node
         (destructuring-bind (top right bottom left) (ui:anchor-margin where)
@@ -130,7 +129,7 @@
          (surface (wl-compositor.create-surface (compositor sh)))
          (it (zwlr-layer-shell-v1.get-layer-surface
               (layer sh) surface nil (%layer where) *namespace*)))
-    (setf (surface s) surface (took s) it)
+    (setf (surface s) surface (proxy s) it)
     (zwlr-layer-surface-v1.set-anchor it (ui:anchor-edges where))
     (zwlr-layer-surface-v1.set-size it (ui:anchor-width where)
                                     (ui:anchor-height where))
@@ -152,8 +151,8 @@
          (surface (wl-compositor.create-surface (compositor sh)))
          (it (river-window-manager-v1.get-shell-surface (chrome sh)
                                                         surface)))
-    (setf (surface s) surface (took s) it (kind s) :chrome
-          (node-of s) (river-shell-surface-v1.get-node it)
+    (setf (surface s) surface (proxy s) it (kind s) :chrome
+          (node s) (river-shell-surface-v1.get-node it)
           (where s) where
           (configuredp s) t
           (dirty s) t)
@@ -166,7 +165,7 @@
          (surface (wl-compositor.create-surface (compositor sh)))
          (xdg (xdg-wm-base.get-xdg-surface (toplevel sh) surface))
          (top (xdg-surface.get-toplevel xdg)))
-    (setf (surface s) surface (took s) top)
+    (setf (surface s) surface (proxy s) top)
     (push (evelambda
             (:configure (serial)
              (xdg-surface.ack-configure xdg serial)
@@ -193,11 +192,11 @@
           ((layer sh) (setf (kind s) :layer) (%open-layer s where))
           ((chrome sh) (%open-chrome s where))
           (t (setf (kind s) :window) (%open-window s title)))
-    (show sh (surface s) s)
+    (%remember sh (surface s) s)
     s))
 
 (defun close-pane (s)
-  (let ((it (took s)))
+  (let ((it (proxy s)))
     (when it
       (ignore-errors
        (typecase it
@@ -206,7 +205,7 @@
          (t (xdg-toplevel.destroy it))))))
   (when (surface s) (ignore-errors
                       (wl-surface.destroy (surface s))))
-  (unshow (shell s) s)
-  (setf (surface s) nil (took s) nil (configuredp s) nil)
+  (%forget (shell s) s)
+  (setf (surface s) nil (proxy s) nil (configuredp s) nil)
   s)
 

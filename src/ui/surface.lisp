@@ -66,10 +66,10 @@
 (defun surface (name)
   (find (princ-to-string name) *surfaces* :key #'name :test #'string=))
 
-(defgeneric declared (surface)
+(defgeneric on-declare (surface)
   (:method (surface) (declare (ignore surface)) nil))
 
-(defgeneric forgotten (surface)
+(defgeneric on-forget (surface)
   (:method (surface) (declare (ignore surface)) nil))
 
 (defun create-surface (name builds &rest options)
@@ -78,13 +78,13 @@
          (s (apply #'make-instance 'surface :name name :builds builds options)))
     (when had (forget-surface name))
     (push s *surfaces*)
-    (declared s)
+    (on-declare s)
     s))
 
 (defun forget-surface (name)
   (let ((s (surface (princ-to-string name))))
     (when s
-      (forgotten s)
+      (on-forget s)
       (setf *surfaces* (remove s *surfaces*)))
     name))
 
@@ -125,8 +125,6 @@
 
 (defvar *asking* (g:make-cell nil))
 
-(defun asking () (value *asking*))
-
 (defun %answer (yes)
   (let ((had (value *asking*)))
     (setf (value *asking*) nil)
@@ -137,7 +135,7 @@
         (error (c) (g:note "~a: ~a" (car had) c))))
     t))
 
-(defun %asked ()
+(defun %confirm-tree ()
   (let ((had (value *asking*)))
     (column :class "confirm" :align :stretch :spacing 12
       (label (if had (car had) "") :class "confirm-question")
@@ -147,9 +145,9 @@
         (button :class "confirm-yes" :on-click (lambda () (%answer t))
                 (center (label "Yes")))))))
 
-(defmethod confirming (question thunk)
+(defmethod confirm (question thunk)
   (let ((s (or (surface "confirm")
-               (create-surface "confirm" #'%asked :top 8 :right 8))))
+               (create-surface "confirm" #'%confirm-tree :top 8 :right 8))))
     (setf (value *asking*) (cons (princ-to-string question) thunk))
     (setf (visiblep s) t)
     s))

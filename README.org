@@ -87,7 +87,21 @@ place means -- =:on-click= takes the same three:
 
 The window verbs are =window-focus=, =window-close=, =window-next=,
 =window-previous=, =window-hide=, =window-show= and =end-session=; =windows=,
-=outputs= and =current-window= are what a widget reads.
+=outputs= and =current-window= are what a widget reads. =global-unset-key= and
+=undefine-key= take a chord back.
+
+A layout of your own is a class and one =arrange= method, handed the window ids
+and an =area= with =x=, =y=, =width= and =height=, answering a =placed= per
+window it shows:
+
+#+begin_src lisp
+  (defclass halves (layout) ())
+
+  (defmethod arrange ((l halves) ids (a area))
+    (loop :for id :in ids
+          :collect (placed id :x (x a) :y (y a)
+                              :width (round (width a) 2) :height (height a))))
+#+end_src
 
 * The machine
 
@@ -109,8 +123,19 @@ device on per line it says; =:refreshes= is how often to look otherwise, and
 
 Every reading is a function with a setf, and the symbol naming it is the place a
 widget binds to, both ways: =(audio-volume)= reads it, =(setf (audio-volume) 50)=
-writes it, and =(slider 'audio-volume)= shows it and sets it. Shipped: audio,
-screen, power, net, media, clip, clock, sys and env.
+writes it, and =(slider 'audio-volume)= shows it and sets it. A write moves on
+the reading it wrote and nothing else, so setting the volume does not go and ask
+what the sinks are again. Shipped: audio, screen, power, net, media, clip, clock,
+sys and env; =(devices)= and =(readings "audio")= say what a running sill can
+see.
+
+What a driver is written out of: =(sh "wpctl status")= asks the shell and the
+answer stands for a moment, because several readings ask the same question in
+one pass; =(argv "wpctl" "set-volume" "50%")= runs a program without one;
+=(feed "wl-copy" text)= writes to its stdin; =(has "wpctl")= is whether this
+machine has it; =(tail "pactl subscribe")= leaves a program running and answers
+a place holding its latest line. =lines=, =words=, =first-line= and =number-in=
+are for what a program answered with.
 
 * The look
 
@@ -129,7 +154,14 @@ and switching one repaints everything:
 A widget's own slots take the same names a rule does -- =text=,
 =background-color=, =padding=, =min-width=, =border-radius=, =font-size= -- and
 =:class= takes a list with the nils dropped, so =(list "nm-row" (when up
-"active"))= is how a class is switched on.
+"active"))= is how a class is switched on. =set-on-click= and =set-on-change=
+bind a widget already built.
+
+A selector names a class, a chain of them, or =*=; a word with no dot in it
+names nothing a widget has and is rejected where it is written rather than
+quietly matching nothing. =(active)= is the theme in force, =define-theme= adds
+one, =themes= lists them, =set-face= overrides one face, and =color=, =metric=,
+=glass=, =radius= and =mono= read the palette the sheet is written out of.
 
 Styles resolve into a plist beside the pass, never into the widget: what a
 config authored is what it still says afterwards.
@@ -163,6 +195,9 @@ code moved:
   (refresh "bar")    ; just that one
 #+end_src
 
+=(start-slynk)= is what a config calls to open the port; =stop-slynk= closes it
+and =slynk-running-p= says whether it is open.
+
 Two threads own things: every wayland proxy belongs to the wayland thread and
 nothing else may touch one, and everything a surface is worked out from belongs
 to the work thread. A form typed at an editor is on neither, so:
@@ -179,6 +214,11 @@ them does the rest.
 : make talk FORM='(refresh)'   # the same, from a shell
 
 * Running it
+
+=(main)= is the session: it boots, waits, and on SIGTERM, SIGINT or SIGHUP runs
+=shutdown=, which closes the screen so the compositor sees the surfaces go, then
+the devices and their tethered children, then the work pool. =(leave)= does the
+same from inside.
 
 I develop sill on guix:
 
@@ -203,9 +243,19 @@ As river's session, which is what it is for:
 =make shot= draws what a config says before you run it. =make screen= is the end
 to end one: it starts a headless river, sill binds its window management, two
 terminals get tiled beside the bar's reserved strip, and then a chord is pressed
-with wtype and the window list comes up with both in it.
+with wtype and a panel comes up.
 
+Both take a config, and =make screen= takes that config's own surface names --
+which one to ask for by writing where it is held, which chord to press and what
+that chord should put up:
+
+: make shot   CONFIG=~/dots/users/bfh/sill/init.lisp SHOT=/tmp/bfh/
+: make screen CONFIG=~/dots/users/bfh/sill/init.lisp PANEL=audio CHORD=w CHORD_SHOWS=ctl
 : make screen COMPOSITOR=sway    # someone else composites; sill is the widgets
+
+=FRAME=/tmp/frame= writes what sill painted per surface beside what the screen
+got, so a surface that came out the wrong size says so in its own bytes instead
+of being squinted at in a screenshot.
 
 The protocol xml under =src/wayland/protocol= is river's own, taken from the
 version in =guix/sill/packages/river.scm=. They go up together: the bindings are

@@ -5,8 +5,8 @@
   (:export
    #:screen #:open-screen #:close-screen #:availablep #:screens
    #:display #:shell #:pump #:wm #:keys #:pointer #:of
-   #:on-work #:on-wayland #:managing #:rendering
-   #:pointing #:keyboard-said #:typed #:chorded
+   #:on-work #:on-wayland #:on-manage #:on-render
+   #:on-pointer #:on-keyboard #:on-key #:on-chord
    #:pane #:panes #:chrome #:open-pane #:close-pane #:chromep #:render #:name
    #:dirty #:tree #:width #:height))
 (in-package #:sill/wayland)
