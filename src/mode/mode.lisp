@@ -6,8 +6,8 @@
 ;;; that says nothing about a chord or a value gets what its parent says.
 
 (defclass mode ()
-  ((keys   :initform (make-hash-table :test 'equal) :reader keys-of)
-   (values :initform (make-hash-table :test 'eq)    :reader values-of)))
+  ((keys   :initform (make-hash-table :test 'equal) :reader mode-keys)
+   (values :initform (make-hash-table :test 'eq)    :reader mode-values)))
 
 (defvar *modes* (make-hash-table :test 'eq))
 (defvar *current* (g:make-cell nil))
@@ -65,13 +65,13 @@
 
 (defun define-key (it chord does)
   (let ((m (as-mode it)) (chord (%spelled chord)))
-    (setf (gethash chord (keys-of m)) (g:acting does))
+    (setf (gethash chord (mode-keys m)) (g:as-handler does))
     (g:touch *current*)
     chord))
 
 (defun undefine-key (it chord)
   (let ((m (as-mode it)) (chord (%spelled chord)))
-    (remhash chord (keys-of m))
+    (remhash chord (mode-keys m))
     (g:touch *current*)
     chord))
 
@@ -82,7 +82,7 @@
 (defun lookup-key (chord &optional (it (current-mode)))
   (let ((chord (%spelled chord)))
     (loop :for m :in (%chain (as-mode it))
-          :for found := (gethash chord (keys-of m))
+          :for found := (gethash chord (mode-keys m))
           :when found :do (return (values found m)))))
 
 (defun keys-in-force (&optional (it (current-mode)))
@@ -91,7 +91,7 @@
       (maphash (lambda (chord does)
                  (setf out (cons (cons chord does)
                                  (remove chord out :key #'car :test #'string=))))
-               (keys-of m)))))
+               (mode-keys m)))))
 
 (defvar *chords*
   (g:name-place 'chords-in-force
@@ -103,7 +103,7 @@
 
 ;;; what a chord does when it is pressed, prefixes and all
 
-(defun pending () *pending*)
+(defun pending () (when *pending* (spelled *pending*)))
 
 (defun prefixp (chord &optional (it (current-mode)))
   (let ((n (length chord)))
@@ -121,21 +121,26 @@
     (cond (does
            (setf *pending* nil)
            (handler-case (progn (funcall does) :taken)
-             (error (c) (g:note "~a: ~a" chord c) :taken)))
+             (error (c)
+               (g:note "~a: ~a" chord c)
+               (ignore-errors
+                (let ((*print-pretty* nil))
+                  (sb-debug:print-backtrace :count 20 :stream *error-output*)))
+               :taken)))
           ((prefixp chord it) (setf *pending* keys) :pending)
           (t (setf *pending* nil) :unbound))))
 
 ;;; values
 
 (defun setq-mode (it name value)
-  (setf (gethash name (values-of (as-mode it))) value))
+  (setf (gethash name (mode-values (as-mode it))) value))
 
 (defun setq-default (name value)
   (setq-mode (global-map) name value))
 
 (defun mode-value (name &optional (it (current-mode)))
   (loop :for m :in (%chain (as-mode it))
-        :do (multiple-value-bind (found had) (gethash name (values-of m))
+        :do (multiple-value-bind (found had) (gethash name (mode-values m))
               (when had (return (values found m))))))
 
 (defun (setf mode-value) (value name &optional (it (current-mode)))

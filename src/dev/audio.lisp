@@ -28,21 +28,21 @@
 (defdevice audio
            :describes "the default sink: how loud, whether it is muted, and what else
 there is to play through"
-           :announces '("pactl subscribe"))
+           :tails '("pactl subscribe"))
 
 (defdriver audio (:needs "wpctl")
            (volume :reads (%volume) :else 0
-                   :writes (lambda (said)
+                   :writes (lambda (value)
                              (sh:argv "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@"
                                       (format nil "~d%" (clamped said)))))
            (muted :reads (%mutedp)
-                  :writes (runs "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
-           (sinks :reads (%sinks) :writes (hands "wpctl" "set-default"))
-           (sink :reads (%default-sink) :else "no sink" :writes (hands "wpctl" "set-default")))
+                  :writes (writes-line "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
+           (sinks :reads (%sinks) :writes (writes-argv "wpctl" "set-default"))
+           (sink :reads (%default-sink) :else "no sink" :writes (writes-argv "wpctl" "set-default")))
 
 (defdriver audio (:needs "pamixer")
            (volume :reads (sh:number-in (sh:sh "pamixer --get-volume")) :else 0
-                   :writes (lambda (said)
+                   :writes (lambda (value)
                              (sh:argv "pamixer" "--set-volume" (clamped said))))
            (muted :reads (and (search "true" (sh:sh "pamixer --get-mute")) t)
-                  :writes (runs "pamixer --toggle-mute")))
+                  :writes (writes-line "pamixer --toggle-mute")))

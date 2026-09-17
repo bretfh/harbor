@@ -20,20 +20,20 @@
 (defdevice net
   :describes "what is connected, and what else is in the air")
 
-(defdriver net (:needs "nmcli" :announces '("nmcli monitor"))
+(defdriver net (:needs "nmcli" :tails '("nmcli monitor"))
   (connection :else "offline"
-              :reads (said-or-nothing
+              :reads (non-empty
                       (or (sh:first-line
                            (sh:sh "nmcli -t -f NAME connection show --active"))
                           "")))
   (online :reads (and (search "connected" (sh:sh "nmcli -t -f STATE general")) t))
   (wifi :reads  (%wifi)
-        :writes (lambda (said)
+        :writes (lambda (value)
                   (if (eq :rescan said)
                       (sh:argv "nmcli" "device" "wifi" "rescan")
                       (sh:argv "nmcli" "device" "wifi" "connect" said))
                   t)))
 
-(defdriver net (:needs "ip" :refreshes 10)
+(defdriver net (:needs "ip" :every 10)
   (connection :reads (%route-device) :else "offline")
   (online :reads (plusp (length (sh:sh "ip -o route show default 2>/dev/null")))))

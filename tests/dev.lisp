@@ -73,12 +73,20 @@
     (is (every #'digit-char-p hour))
     (is (<= 0 (sys-ram) 100))))
 
-(test a-line-that-keeps-talking-moves-what-heard-it
-  (let* ((n (streaming "for i in 1 2 3; do echo tick-$i; sleep 0.05; done; sleep 5"))
-         (said nil)
-         (w (watch n (lambda (of now) (declare (ignore of)) (push now said))
-                   :when :always)))
-    (loop :repeat 300 :until (>= (length said) 3) :do (sleep 0.01))
-    (unwatch w)
-    (is (equal '("tick-1" "tick-2" "tick-3") (reverse said)))
-    (sh:quiet-all)))
+
+(defdriver probe ()
+  (other :reads *made-up*))
+
+(test a-write-moves-on-what-it-wrote-and-leaves-the-rest-alone
+  (let ((d (device "probe")))
+    (setf *made-up* 1)
+    (touch (generation d))
+    (is (= 1 (probe-count)))
+    (is (= 1 (probe-other)))
+    ;; the writer sets *made-up*, so a reading that was re-run would say 2 --
+    ;; only the one that was written is
+    (setf (probe-count) 2)
+    (is (= 2 (probe-count)))
+    (is (= 1 (probe-other)))
+    (touch (generation d))
+    (is (= 2 (probe-other)))))

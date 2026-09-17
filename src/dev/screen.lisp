@@ -13,18 +13,18 @@
 
 (defdevice screen
   :describes "the backlight, as a percentage"
-  :refreshes 5)
+  :every 5)
 
 (defdriver screen (:needs "brightnessctl")
   (brightness :reads  (%brightness) :else 0
-              :writes (lambda (said)
+              :writes (lambda (value)
                         (when (%backlight)
                           (sh:argv "brightnessctl" "--class=backlight" "set"
                                    (format nil "~d%" (max 1 (clamped said))))))))
 
 (defdriver screen (:needs "light")
   (brightness :reads  (%brightness) :else 0
-              :writes (lambda (said)
+              :writes (lambda (value)
                         (sh:argv "light" "-S" (max 1 (clamped said))))))
 
 (defdriver screen ()

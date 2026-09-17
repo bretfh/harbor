@@ -65,7 +65,7 @@
 
 (defdevice sys
   :describes "the machine: cpu, ram, disk, temperature, uptime, load"
-  :refreshes 3)
+  :every 3)
 
 (defdriver sys ()
   (cpu    :reads (%cpu)    :else 0)

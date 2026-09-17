@@ -1,6 +1,6 @@
 (defpackage #:sill/ui
   (:use #:cl)
-  (:import-from #:sill/graph #:value #:place #:placep #:same #:acting)
+  (:import-from #:sill/graph #:value #:place #:same #:as-handler)
   (:local-nicknames (#:g #:sill/graph))
   (:export
    ;; what a widget is
@@ -15,7 +15,7 @@
    #:upright #:spacing #:align #:offset #:fixed-width #:fixed-height
    #:before #:after #:low #:high #:track #:thickness #:diameter
    #:year #:month #:day #:path #:start #:middle #:end
-   #:acting #:confirming #:asking
+   #:confirming #:asking
    ;; what it is painted with
    #:medium #:text-size #:line-height #:measure #:lay #:paint
    #:restyle #:style-of #:with-pass #:under #:clicked #:clicked-at #:value-at
@@ -141,7 +141,7 @@
     (/ v span)))
 
 (defgeneric set-on-click (widget does)
-  (:method ((w widget) does) (setf (on-click w) (acting does)) w))
+  (:method ((w widget) does) (setf (on-click w) (as-handler does)) w))
 
 (defgeneric set-on-change (widget does)
   (:method ((w widget) does) (setf (on-change w) does) w))
@@ -173,7 +173,7 @@
   (if (integerp code) (string (code-char code)) (princ-to-string code)))
 
 (defun %click (props)
-  (let ((thunk (acting (getf props :on-click)))
+  (let ((thunk (as-handler (getf props :on-click)))
         (ask (getf props :confirm)))
     (cond ((null thunk) nil)
           ((null ask) thunk)

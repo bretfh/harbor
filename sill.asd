@@ -103,7 +103,7 @@ compositor hands over"
   :depends-on (#:sill/all #:fiveam)
   :serial t
   :pathname "tests/"
-  :components ((:file "suite") (:file "graph") (:file "ui") (:file "dev")
-               (:file "mode") (:file "wm"))
+  :components ((:file "suite") (:file "graph") (:file "sh") (:file "ui")
+               (:file "dev") (:file "mode") (:file "wm"))
   :perform (asdf:test-op (o c)
              (uiop:symbol-call :sill/test :run-them)))

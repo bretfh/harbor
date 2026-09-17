@@ -17,12 +17,12 @@
 (defun mask (k)
   (loop :for (mine . theirs) :in +river-modifiers+
         :when (ecase mine
-                (:shift (mode:shift k)) (:ctrl (mode:ctrl k))
-                (:meta (mode:meta k)) (:super (mode:super k)))
+                (:shift (mode:key-shift k)) (:ctrl (mode:key-ctrl k))
+                (:meta (mode:key-meta k)) (:super (mode:key-super k)))
           :collect theirs))
 
 (defun keysym (k)
-  (let ((said (xkb:xkb-keysym-from-name (mode:keysym-name (mode:sym k)) '())))
+  (let ((said (xkb:xkb-keysym-from-name (mode:keysym-name (mode:key-sym k)) '())))
     (when (and said (plusp said)) said)))
 
 (defun every-key (chords)

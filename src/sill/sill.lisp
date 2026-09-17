@@ -4,8 +4,8 @@
 (defpackage #:sill
   (:use #:cl)
   (:import-from #:sill/graph
-   #:place #:placep #:cell #:derived #:make-cell #:make-derived
-   #:value #:touch #:same #:acting #:name-place #:forget
+   #:place #:cell #:derived #:make-cell #:make-derived
+   #:value #:touch #:same #:name-place #:forget
    #:watch #:unwatch #:repeat #:cancel #:note)
   (:import-from #:sill/mode
    #:mode #:define-mode #:modes #:mode-named #:current-mode #:with-mode
@@ -13,8 +13,8 @@
    #:define-key #:undefine-key #:lookup-key #:keys-in-force #:chords-in-force
    #:press #:pending #:prefixp #:mode-value #:setq-mode #:setq-default)
   (:import-from #:sill/sh
-   #:sh #:did #:argv #:feed #:lines #:words #:number-in #:first-line
-   #:has #:run #:launch #:streaming #:quiet)
+   #:sh #:argv #:feed #:lines #:words #:number-in #:first-line
+   #:has #:run #:tail #:close-tail #:close-tails)
   (:import-from #:sill/dev
    #:device #:defdevice #:defdriver #:devices #:readings #:generation)
   (:import-from #:sill/ui
@@ -28,7 +28,7 @@
    #:top #:left #:bottom #:right #:width #:height #:placedp #:fraction
    #:spacing #:align #:low #:high #:track #:thickness #:diameter
    #:year #:month #:day #:path #:fixed-width #:fixed-height #:offset
-   #:confirming #:asking
+   #:confirming
    #:medium #:text-size #:measure #:lay #:paint #:restyle #:style-of
    #:face #:ink #:with-faces #:faces
    #:theme #:themes #:themed #:define-theme #:set-face #:active #:color #:metric
@@ -49,8 +49,8 @@
    #:on-wayland #:on-work #:current-screen)
   (:export
    ;; values
-   #:place #:placep #:cell #:derived #:make-cell #:make-derived
-   #:value #:touch #:same #:acting #:name-place #:forget
+   #:place #:cell #:derived #:make-cell #:make-derived
+   #:value #:touch #:same #:name-place #:forget
    #:watch #:unwatch #:repeat #:cancel #:note #:step-value
    ;; modes and chords
    #:mode #:define-mode #:modes #:mode-named #:current-mode #:with-mode
@@ -58,8 +58,8 @@
    #:define-key #:undefine-key #:lookup-key #:keys-in-force #:chords-in-force
    #:press #:pending #:prefixp #:mode-value #:setq-mode #:setq-default
    ;; the machine
-   #:sh #:did #:argv #:feed #:lines #:words #:number-in #:first-line
-   #:has #:run #:launch #:streaming #:quiet
+   #:sh #:argv #:feed #:lines #:words #:number-in #:first-line
+   #:has #:run #:tail #:close-tail #:close-tails
    #:device #:defdevice #:defdriver #:devices #:readings #:generation
    ;; widgets
    #:widget #:parts #:label #:rule #:gap #:picture #:calendar #:slider #:ring
@@ -72,7 +72,7 @@
    #:top #:left #:bottom #:right #:width #:height #:placedp #:fraction
    #:spacing #:align #:low #:high #:track #:thickness #:diameter
    #:year #:month #:day #:path #:fixed-width #:fixed-height #:offset
-   #:confirming #:asking
+   #:confirming
    #:medium #:text-size #:measure #:lay #:paint #:restyle #:style-of
    #:face #:ink #:with-faces #:faces
    #:theme #:themes #:themed #:define-theme #:set-face #:active #:color #:metric

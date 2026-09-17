@@ -3,7 +3,7 @@
   (:local-nicknames (#:g #:sill/graph))
   (:export
    #:key #:make-key #:parse-key #:chord #:spelled #:keysym-name
-   #:sym #:ctrl #:meta #:shift #:super
+   #:key-sym #:key-ctrl #:key-meta #:key-shift #:key-super
    #:mode #:define-mode #:modes #:mode-named #:current-mode #:with-mode
    #:global-map #:global-set-key #:global-unset-key
    #:define-key #:undefine-key #:lookup-key #:keys-in-force #:chords-in-force
@@ -13,17 +13,18 @@
 
 (defvar *interned* (make-hash-table :test 'equal :synchronized t))
 
-(defparameter +named+
-  '(("space" . "SPC") ("Space" . "SPC")
-    ("Return" . "RET") ("Enter" . "RET") ("KP_Enter" . "RET")
-    ("Tab" . "TAB") ("ISO_Left_Tab" . "TAB")
-    ("BackSpace" . "DEL")
-    ("Esc" . "Escape")
-    ("Prior" . "PageUp") ("Next" . "PageDown")))
+;;; One table. What a chord is spelled, then every keysym that means it -- the
+;;; first of which is the one to ask xkb for. Two tables kept by hand drifted:
+;;; Esc spelled to Escape and Escape had no way back.
 
-(defparameter +as-keysym+
-  '(("SPC" . "space") ("RET" . "Return") ("TAB" . "Tab")
-    ("DEL" . "BackSpace") ("PageUp" . "Prior") ("PageDown" . "Next")))
+(defparameter +keysyms+
+  '(("SPC"      "space" "Space")
+    ("RET"      "Return" "Enter" "KP_Enter")
+    ("TAB"      "Tab" "ISO_Left_Tab")
+    ("DEL"      "BackSpace")
+    ("Escape"   "Escape" "Esc")
+    ("PageUp"   "Prior")
+    ("PageDown" "Next")))
 
 (defstruct (key (:constructor %key) (:copier nil))
   (sym "" :type string :read-only t)
@@ -35,10 +36,12 @@
 (defun %named (sym)
   (if (< (length sym) 2)
       sym
-      (or (cdr (assoc sym +named+ :test #'string-equal)) sym)))
+      (or (first (find sym +keysyms+
+                       :test (lambda (said row) (member said row :test #'string-equal))))
+          sym)))
 
 (defun keysym-name (sym)
-  (or (cdr (assoc sym +as-keysym+ :test #'string=)) sym))
+  (or (second (assoc sym +keysyms+ :test #'string=)) sym))
 
 (defun make-key (sym &key ctrl meta shift super)
   (let* ((sym (%named sym))
@@ -80,8 +83,3 @@
         (list (parse-key "SPC"))
         (mapcar #'parse-key keys))))
 
-(defun sym (k) (key-sym k))
-(defun ctrl (k) (key-ctrl k))
-(defun meta (k) (key-meta k))
-(defun shift (k) (key-shift k))
-(defun super (k) (key-super k))

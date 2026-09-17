@@ -97,8 +97,19 @@
   (let ((c (make-cell nil)))
     (setf *said* nil)
     (name-place 'a-test-flag c)
-    (funcall (acting (lambda () (push :function *said*))))
-    (funcall (acting '(push :form sill/test::*said*)))
-    (funcall (acting 'a-test-flag))
+    (funcall (g:as-handler (lambda () (push :function *said*))))
+    (funcall (g:as-handler '(push :form sill/test::*said*)))
+    (funcall (g:as-handler 'a-test-flag))
     (is (equal '(:form :function) *said*))
     (is (eq t (value c)))))
+
+(test a-write-that-reaches-no-place-says-so
+  (signals error (setf (value "not a place") 1))
+  (signals error (setf (value 'no-such-reading) 1)))
+
+(test a-watcher-prints-as-what-it-was-called
+  (let* ((c (make-cell 1))
+         (w (watch c (lambda (of now) (declare (ignore of now))) :name "a<-b")))
+    (is (search "a<-b" (princ-to-string w)))
+    (unwatch w)
+    (is (search "stopped" (princ-to-string w)))))

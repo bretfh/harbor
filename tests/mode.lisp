@@ -75,7 +75,16 @@
   (let ((said nil))
     (global-set-key "s-c s-r" (lambda () (push :ran said)))
     (is (eq :pending (press "s-c")))
+    (is (string= "s-c" (pending)))
     (is (eq :taken (press "s-r")))
     (is (equal '(:ran) said))
     (is (null (pending)))
     (forget-them)))
+
+(test a-keysym-spells-one-way-and-reads-back-the-other
+  (is (string= "RET" (mode:spelled (mode:chord "Return"))))
+  (is (string= "RET" (mode:spelled (mode:chord "KP_Enter"))))
+  (is (string= "Return" (mode:keysym-name "RET")))
+  (is (string= "Escape" (mode:spelled (mode:chord "Esc"))))
+  (is (string= "Escape" (mode:keysym-name "Escape")))
+  (is (string= "XF86AudioPlay" (mode:keysym-name "XF86AudioPlay"))))

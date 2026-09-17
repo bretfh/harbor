@@ -1,13 +1,14 @@
 (defpackage #:sill/graph
   (:use #:cl)
   (:export
-   #:place #:cell #:derived #:placep #:make-cell #:make-derived
-   #:value #:stored #:reader #:writer #:touch #:same #:acting #:name-place
+   #:place #:cell #:derived #:make-cell #:make-derived
+   #:value #:stored #:reader #:writer #:touch #:same #:name-place #:as-handler
    #:depend-on #:depend #:undepend #:livep #:forget
    #:later #:repeat #:cancel #:stop-work
-   #:watch #:unwatch #:watcher #:subject #:unwatch-all
+   #:watch #:unwatch #:watcher #:subject
    #:cas-p #:emptied #:note #:*to*
-   #:*broke* #:*await-inline* #:*give-up-seconds* #:*retry-seconds* #:*brief-seconds*))
+   #:*broke* #:*await-inline* #:*give-up-seconds* #:*retry-seconds*
+   #:*slow-after-seconds*))
 (in-package #:sill/graph)
 
 (defvar *reading* nil)
@@ -18,7 +19,7 @@
 (defvar *await-inline* nil)
 (defvar *retry-seconds* 5)
 (defvar *give-up-seconds* 30)
-(defvar *brief-seconds* 0.05)
+(defvar *slow-after-seconds* 0.05)
 (defparameter +unread+ '#:unread)
 
 (defmacro cas-p (place old new &environment env)
@@ -61,8 +62,6 @@
    (waiting    :initform nil :accessor waiting)
    (scheduled  :initform nil :accessor scheduled)))
 
-(defun placep (x) (typep x 'place))
-
 (defun make-cell (&optional stored) (make-instance 'cell :stored stored))
 
 (defun make-derived (reader &optional writer live)
@@ -95,7 +94,11 @@
   (:method ((x cell)) (%noted x (mtime x) (stored x))))
 
 (defgeneric (setf value) (v x)
-  (:method (v x) (let ((p (place x))) (when p (setf (value p) v)) v))
+  (:method (v x)
+    (let ((p (place x)))
+      (unless p (error "~s is not a place, and names none." x))
+      (setf (value p) v))
+    v)
   (:method (v (x cell)) (setf (stored x) v) (touch x) v)
   (:method (v (x derived))
     (let ((it (writer x)))
@@ -140,7 +143,7 @@
 ;;; and a place is written. One reading, so :on-click and global-set-key take
 ;;; the same thing.
 
-(defun acting (does)
+(defun as-handler (does)
   (typecase does
     (null nil)
     (function does)
@@ -209,7 +212,6 @@
 (defun %ticking ()
   (loop
     (let ((due nil) (wait 1))
-      (setf wait 1)
       (dolist (each *ticks*)
         (cond ((tick-gone each))
               ((<= (tick-due each) (%now))
@@ -217,7 +219,7 @@
                (push each due))
               (t (setf wait (min wait (max 0.01 (- (tick-due each) (%now))))))))
       (dolist (each due) (later (tick-does each)))
-      (setf *ticks* (remove-if #'tick-gone *ticks*))
+      (sb-ext:atomic-update *ticks* (lambda (had) (remove-if #'tick-gone had)))
       (unless *ticks* (setf *clock* nil) (return))
       (sleep wait))))
 
@@ -277,7 +279,7 @@
                (when (eql w *revision*) (setf (verified-at x) w))
                t)))))
 
-(defun %holds (n)
+(defun %memo (n)
   (let ((h (cached n)))
     (when (and (memop h) (%whole (memo-from h))) h)))
 
@@ -309,7 +311,7 @@
 (defun %timed (n began)
   (setf (waits-p n)
         (> (- (get-internal-real-time) began)
-           (* *brief-seconds* internal-time-units-per-second)))
+           (* *slow-after-seconds* internal-time-units-per-second)))
   n)
 
 (defun %edges (n from)
@@ -350,7 +352,7 @@
                      (t (values v nil nil))))))
       (%edges n (or from (cdr reading))))))
 
-(defun %had (n)
+(defun %last-value (n)
   (let ((h (last-good n)))
     (when (memop h) (memo-value h))))
 
@@ -358,25 +360,25 @@
   (%broke n (make-condition 'simple-error
                             :format-control "~s could not be worked out within ~d second~:p"
                             :format-arguments (list n *give-up-seconds*)))
-  (values (%had n) (current-mtime n)))
+  (values (%last-value n) (current-mtime n)))
 
 (defun %work-out (n)
   (let ((me (bordeaux-threads:current-thread))
         (due (+ (get-universal-time) *give-up-seconds*)))
     (loop
-      (let ((h (%holds n)))
+      (let ((h (%memo n)))
         (when h (return (values (memo-value h) (memo-at h)))))
       (when (eq (computing-thread n) me)
         (error "~s is worked out from itself." n))
       (when (> (get-universal-time) due) (return (%gave-up n)))
-      (when (%overdue n) (return (values (%had n) (current-mtime n))))
+      (when (%overdue n) (return (values (%last-value n) (current-mtime n))))
       (if (and (null (computing-thread n))
                (cas-p (slot-value n 'computing-thread) nil me))
           (multiple-value-bind (v stands at)
               (unwind-protect (progn (setf (claimed-at n) (get-universal-time))
                                      (%mine n))
                 (%done n))
-            (cond ((eq stands :broke) (return (values (%had n) (current-mtime n))))
+            (cond ((eq stands :broke) (return (values (%last-value n) (current-mtime n))))
                   (stands (return (values v at)))))
           (%wait n)))))
 
@@ -392,16 +394,16 @@
     (later (lambda ()
              (unwind-protect (progn (%work-out n) (%landed n))
                (setf (scheduled n) nil)))))
-  (let ((h (%holds n)))
+  (let ((h (%memo n)))
     (if h
         (values (memo-value h) (memo-at h))
-        (values (%had n) (current-mtime n)))))
+        (values (%last-value n) (current-mtime n)))))
 
 (defmethod value ((n derived))
   (if (livep n)
       (let ((before (mtime n)))
         (%noted n before (%compute n)))
-      (let ((h (%holds n)))
+      (let ((h (%memo n)))
         (cond (h (%noted n (memo-at h) (memo-value h)))
               ((and (waits-p n) (not *await-inline*))
                (multiple-value-bind (v at) (%hand-off n) (%noted n at v)))

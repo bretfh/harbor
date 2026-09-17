@@ -6,7 +6,7 @@
         :collect (list name
                        (let ((name name)) (lambda () (uiop:getenv name)))
                        (let ((name name))
-                         (lambda (said)
+                         (lambda (value)
                            (if (null said)
                                (sb-posix:unsetenv name)
                                (sb-posix:setenv name (princ-to-string said) 1))

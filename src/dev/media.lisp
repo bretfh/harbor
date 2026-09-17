@@ -4,10 +4,10 @@
   (sh:sh "playerctl~@[ -p ~a~] ~a 2>/dev/null" player what))
 
 (defun %meta (player key)
-  (said-or-nothing (%player player (format nil "metadata ~a" key))))
+  (non-empty (%player player (format nil "metadata ~a" key))))
 
 (defun %tells (player verb)
-  (lambda (said)
+  (lambda (value)
     (declare (ignore said))
     (apply #'sh:argv "playerctl"
            (append (when player (list "-p" player)) (list verb)))
@@ -17,7 +17,7 @@
 
 (defdriver media
     (:needs "playerctl" :takes (player)
-     :announces (list (format nil "playerctl~@[ -p ~a~] --follow status" player)))
+     :tails (list (format nil "playerctl~@[ -p ~a~] --follow status" player)))
   (status   :reads (let ((said (%player player "status")))
                      (cond ((search "Playing" said) :playing)
                            ((search "Paused" said) :paused)

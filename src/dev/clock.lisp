@@ -12,7 +12,7 @@
       (:year year)
       (:weekday weekday))))
 
-(defdevice clock :describes "the time, a reading each" :refreshes 1)
+(defdevice clock :describes "the time, a reading each" :every 1)
 
 (defdriver clock ()
   (second  :reads (%part :second)  :else 0)

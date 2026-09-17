@@ -4,12 +4,12 @@
   (:local-nicknames (#:g #:sill/graph) (#:sh #:sill/sh))
   (:export
    #:device #:defdevice #:defdriver #:devices #:device-class #:driver-for
-   #:needs #:arguments #:readings #:generation #:attend #:close-devices
+   #:needs #:arguments #:readings #:generation #:close-devices
    #:reader-names))
 (in-package #:sill/dev)
 
 (defvar *devices* (make-hash-table :test 'equal))
-(defvar *attending* nil)
+(defvar %attending nil)
 (defvar *reader-names* nil)
 
 (defclass device ()
@@ -17,6 +17,7 @@
    (arguments :initarg :arguments :reader arguments :initform nil)
    (rows :initform nil :accessor rows-of)
    (generation :initform (g:make-cell 0) :reader generation)
+   (generations :initform (make-hash-table :test 'equal) :reader generations)
    (places :initform (make-hash-table :test 'equal) :reader places)))
 
 (defmethod print-object ((d device) stream)
@@ -24,8 +25,8 @@
     (format stream "~a" (name d))))
 
 (defgeneric needs (device) (:method ((d device)) nil))
-(defgeneric announces (device) (:method ((d device)) nil))
-(defgeneric refreshes (device) (:method ((d device)) nil))
+(defgeneric tails (device) (:method ((d device)) nil))
+(defgeneric how-often (device) (:method ((d device)) nil))
 (defgeneric rows (device) (:method ((d device)) nil))
 (defgeneric read (device key) (:method ((d device) key) (declare (ignore key)) nil))
 (defgeneric fallback (device key)
@@ -34,7 +35,7 @@
   (:method ((d device) key value)
     (declare (ignore value))
     (error "~a answers ~(~a~), and takes no writing there." (name d) key)))
-(defgeneric answered (device)
+(defgeneric %keys (device)
   (:method ((d device)) (mapcar #'first (rows-of d))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
@@ -83,13 +84,13 @@
 
 (defun clamped (v) (max 0 (min 100 v)))
 
-(defun runs (line)
-  (lambda (said) (declare (ignore said)) (sh:did "~a" line) t))
+(defun writes-line (line)
+  (lambda (value) (declare (ignore value)) (sh:argv "sh" "-c" line) t))
 
-(defun hands (&rest words)
-  (lambda (said) (apply #'sh:argv (append words (list said))) t))
+(defun writes-argv (&rest words)
+  (lambda (value) (apply #'sh:argv (append words (list value))) t))
 
-(defun said-or-nothing (said)
+(defun non-empty (said)
   (when (plusp (length said)) said))
 
 (defmacro %taking (d takes form)
@@ -101,13 +102,13 @@
          ,form)
       form))
 
-(defmacro defdevice (name &key describes announces refreshes)
+(defmacro defdevice (name &key describes tails every)
   (let ((class (%symbol name)) (d (gensym "D")))
     `(progn
        (defclass ,class (device) ()
          (:documentation ,(or describes "")))
-       ,@(when announces `((defmethod announces ((,d ,class)) ,announces)))
-       ,@(when refreshes `((defmethod refreshes ((,d ,class)) ,refreshes)))
+       ,@(when tails `((defmethod tails ((,d ,class)) ,tails)))
+       ,@(when every `((defmethod how-often ((,d ,class)) ,every)))
        ',class)))
 
 (defmacro %reads (word device key)
@@ -122,7 +123,7 @@
        (g:name-place ',fname (lambda () (reading ,(%said device) ,key)))
        (publish ',fname))))
 
-(defmacro defdriver (name (&key needs announces refreshes takes rows) &body readings)
+(defmacro defdriver (name (&key needs tails every takes rows) &body readings)
   (let* ((needs (if (listp needs) needs (list needs)))
          (kind (%symbol name))
          (class (if needs (%symbol (format nil "~a-~a" name (first needs))) kind))
@@ -131,12 +132,12 @@
        ,@(when needs
            `((defclass ,class (,kind) ())
              (defmethod needs ((,d ,class)) ',needs)))
-       ,@(when announces
-           `((defmethod announces ((,d ,class)) (%taking ,d ,takes ,announces))))
-       ,@(when refreshes `((defmethod refreshes ((,d ,class)) ,refreshes)))
+       ,@(when tails
+           `((defmethod tails ((,d ,class)) (%taking ,d ,takes ,tails))))
+       ,@(when every `((defmethod how-often ((,d ,class)) ,every)))
        ,@(when rows `((defmethod rows ((,d ,class)) (%taking ,d ,takes ,rows))))
        ,@(when readings
-           `((defmethod answered ((,d ,class))
+           `((defmethod %keys ((,d ,class))
                (append ',(loop :for row :in readings
                                :collect (intern (string-upcase
                                                  (symbol-name (first row)))
@@ -166,13 +167,21 @@
 (defun %row (d key)
   (find (%said key) (rows-of d) :key #'first :test #'equal))
 
+;; What a reading was worked out from: the device moving on, which a tail line
+;; or a tick says, and its own, which only a write to that reading says.
+(defun %generation (d key)
+  (or (gethash key (generations d))
+      (setf (gethash key (generations d)) (g:make-cell 0))))
+
 (defun %place (d key)
   (or (gethash key (places d))
       (setf (gethash key (places d))
-            (let ((row (%row d key)))
+            (let ((row (%row d key))
+                  (mine (%generation d key)))
               (g:make-derived
                (lambda ()
                  (g:depend-on (generation d))
+                 (g:depend-on mine)
                  (if row
                      (funcall (second row))
                      (let ((said (read d key)))
@@ -182,7 +191,11 @@
                    (if writes
                        (funcall writes value)
                        (write d key value)))
-                 (g:touch (generation d))
+                 ;; only what was written moved. Moving the whole device on here
+                 ;; would re-run every other reading it has -- writing
+                 ;; audio-volume would fork wpctl status for audio-sinks, once
+                 ;; per step of a slider drag.
+                 (g:touch mine)
                  value))))))
 
 (defun device (what &rest arguments)
@@ -193,7 +206,7 @@
             (let ((d (make-instance (class-name (or (driver-for kind) kind))
                                     :name name :arguments arguments)))
               (setf (gethash name *devices*) d)
-              (attend d)
+              (%attend d)
               d))))))
 
 (defun reading (what key &rest arguments)
@@ -202,29 +215,29 @@
 
 (defun readings (what)
   (let ((d (device what)))
-    (and d (sort (mapcar #'%said (answered d)) #'string<))))
+    (and d (sort (mapcar #'%said (%keys d)) #'string<))))
 
-(defun attend (d)
-  (dolist (line (announces d))
-    (let* ((heard (sh:streaming line))
+(defun %attend (d)
+  (dolist (line (tails d))
+    (let* ((heard (sh:tail line))
            (w (g:watch heard (lambda (of said)
                                (declare (ignore of said))
                                (g:touch (generation d)))
                        :when :always
                        :name (format nil "~a<-~a" (name d) line))))
-      (push (list :watch w) *attending*)))
-  (let ((every (refreshes d)))
-    (when every
-      (push (list :tick (g:repeat every (lambda () (g:touch (generation d)))))
-            *attending*)))
+      (push (list :watch w) %attending)))
+  (let ((seconds (how-often d)))
+    (when seconds
+      (push (list :tick (g:repeat seconds (lambda () (g:touch (generation d)))))
+            %attending)))
   d)
 
 (defun close-devices ()
-  (dolist (each *attending*)
+  (dolist (each %attending)
     (destructuring-bind (kind it) each
       (ecase kind
         (:watch (g:unwatch it))
         (:tick (g:cancel it)))))
-  (setf *attending* nil)
+  (setf %attending nil)
   (clrhash *devices*)
-  (sh:quiet-all))
+  (sh:close-tails))
