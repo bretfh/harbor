@@ -99,6 +99,7 @@
 (defun system-menu ()
   (remove nil
           (list (cons "Settings…" (lambda () (show-app 'settings)))
+                (cons "Agents…" (lambda () (show-app 'agents)))
                 :separator
                 (cons "Sleep" (lambda () (lock-then (lambda () (setf (power-suspend) t)))))
                 (cons "Lock Screen" (lambda () (lock)))

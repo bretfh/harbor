@@ -197,14 +197,14 @@
       (let ((*package* (find-package :harbor/user)))
         (harbor/graph:noting (namestring file) (load file) file)))))
 
-(defparameter +desk-files+ '("theme" "chrome" "bar" "dock" "motion" "desktop" "settings" "activity" "lock" "launcher" "keys"))
+(defparameter +desk-files+ '("theme" "chrome" "bar" "dock" "motion" "desktop" "settings" "activity" "agents" "lock" "launcher" "keys"))
 
 (defparameter +desk+
   '#.(let ((here (or *compile-file-truename* *load-truename*)))
        (mapcar (lambda (name)
                  (cons name (uiop:read-file-string
                              (merge-pathnames (format nil "../../desk/~a.lisp" name) here))))
-               '("theme" "chrome" "bar" "dock" "motion" "desktop" "settings" "activity" "lock" "launcher" "keys"))))
+               '("theme" "chrome" "bar" "dock" "motion" "desktop" "settings" "activity" "agents" "lock" "launcher" "keys"))))
 
 (defun desk-file (name)
   (ignore-errors (harbor-file (format nil "desk/~a.lisp" name))))

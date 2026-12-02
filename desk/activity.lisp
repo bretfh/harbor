@@ -210,6 +210,10 @@
                            (or (getf it :owner) "a program") (clock-of (getf it :started))
                            (and (getf it :ended) (clock-of (getf it :ended)))))
           (row :spacing 8
+               (and (getf it :action)
+                    (command (or (getf it :action-label) "Open")
+                             (lambda () (run (getf it :action)) (dismiss it))
+                             :kind :primary))
                (and (needing-p it) (command "Dismiss" (lambda () (dismiss it))))
                (and (getf it :record)
                     (command (if (value *details*) "Hide Details" "Show Details")
