@@ -1,3 +1,3 @@
 (add-to-load-path (string-append (dirname (current-filename)) "/guix"))
-(use-modules (sill packages sill))
-sill
+(use-modules (harbor packages harbor))
+harbor

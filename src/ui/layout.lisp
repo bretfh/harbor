@@ -1,11 +1,11 @@
-(in-package #:sill/ui)
+(in-package #:harbor/ui)
 
 (defvar *styles* nil)
 (defvar *sizes* nil)
 
 (defclass medium () ())
 
-(defgeneric text-size (medium text font))
+(defgeneric text-size (medium text font &optional bold family))
 
 (defun line-height (m font) (nth-value 1 (text-size m "M" font)))
 
@@ -20,7 +20,9 @@
 (defun restyle (root &optional chain)
   (labels ((walk (w chain)
              (let* ((classes (classes (css-class-name w)))
-                    (full (append chain (list classes))))
+                    (full (append chain (list (append (and (hoveredp w) (list :hover))
+                                                       (and (pressedp w) (list :active))
+                                                       classes)))))
                (when *styles*
                  (setf (gethash w *styles*) (resolve full :hover (hoveredp w))))
                (dolist (part (parts w)) (walk part full)))))
@@ -41,6 +43,20 @@
 (defun %min-w (w) (max (min-width w) (or (getf (style-of w) :min-width) 0)))
 (defun %min-h (w) (max (min-height w) (or (getf (style-of w) :min-height) 0)))
 (defun %font (w) (or (font-size w) (getf (style-of w) :font-size)))
+
+(defun %attrs (w)
+  (let ((f (face w)))
+    (if f (attrs (in-force f)) 0)))
+
+(defun boldp (w)
+  (or (and (getf (style-of w) :font-weight) t)
+      (logtest 1 (%attrs w))))
+
+(defun italicp (w) (logtest 2 (%attrs w)))
+
+(defun underlinep (w) (logtest 4 (%attrs w)))
+
+(defun family-of (w) (getf (style-of w) :font-family))
 
 (defgeneric measure (widget medium avail-w avail-h)
   (:method ((w widget) m aw ah) (declare (ignore m aw ah)) (values 0 1)))
@@ -64,8 +80,11 @@
     (setf (left w) x (top w) y
           (right w) (+ x width) (bottom w) (+ y (max 0 height)))))
 
+(defvar *laid-root* nil)
+
 (defmethod lay :around ((w widget) m x y width height)
-  (let ((mg (%margin w)))
+  (let ((mg (%margin w))
+        (*laid-root* (or *laid-root* w)))
     (if mg
         (call-next-method w m (+ x (fourth mg)) (+ y (first mg))
                           (max 0 (- width (%margin-x w)))
@@ -82,11 +101,12 @@
 
 (defmethod measure ((w label) m aw ah)
   (declare (ignore aw ah))
-  (text-size m (text w) (%font w)))
+  (text-size m (text w) (%font w) (boldp w) (family-of w)))
 
 (defmethod measure ((w rule) m aw ah)
   (declare (ignore aw ah))
-  (let ((thick (max 1 (nth-value 1 (text-size m "M" nil)))))
+  (let ((thick (max 1 (or (getf (style-of w) :min-height)
+                          (nth-value 1 (text-size m "M" nil))))))
     (if (upright w) (values thick 1) (values 1 thick))))
 
 (defmethod measure ((w gap) m aw ah) (declare (ignore m aw ah)) (values 0 0))
@@ -211,8 +231,13 @@
     (let ((part (first (parts w))))
       (when part
         (multiple-value-bind (cw ch) (measure part m width height)
-          (lay part m (+ x (floor (- width cw) 2))
-               (+ y (floor (- height ch) 2)) cw ch))))))
+          (let ((align (getf (style-of w) :text-align)))
+            (lay part m (case align
+                          ((:start :stretch) x)
+                          (:end (+ x (- width cw)))
+                          (t (+ x (floor (- width cw) 2))))
+                 (+ y (floor (- height ch) 2))
+                 (if (eq align :stretch) width cw) ch)))))))
 
 (defmethod measure ((w centerbox) m aw ah)
   (let ((width 0) (high 0))
@@ -247,18 +272,24 @@
       (let ((ch (nth-value 1 (measure part m width 100000))))
         (lay part m x (- y (offset w)) width ch)))))
 
+(defun mark-of (w) (if (chosen w) (before w) (after w)))
+
+(defun %mark-width (w m)
+  (nth-value 0 (text-size m (mark-of w) (%font w) (boldp w) (family-of w))))
+
 (defmethod measure ((w choice) m aw ah)
-  (let ((mark (if (chosen w) (before w) (after w)))
+  (let ((mark (%mark-width w m))
         (part (first (parts w))))
-    (multiple-value-bind (cw ch) (if part (measure part m aw ah) (values 0 1))
-      (values (+ (length mark) cw) ch))))
+    (multiple-value-bind (cw ch)
+        (if part (measure part m (max 0 (- aw mark)) ah) (values 0 1))
+      (values (+ mark cw) ch))))
 
 (defmethod lay ((w choice) m x y width height)
   (call-next-method)
-  (let ((mark (if (chosen w) (before w) (after w)))
+  (let ((mark (%mark-width w m))
         (part (first (parts w))))
     (when part
-      (lay part m (+ x (length mark)) y (- width (length mark)) height))))
+      (lay part m (+ x mark) y (max 0 (- width mark)) height))))
 
 (defmethod measure ((w action) m aw ah)
   (let ((part (first (parts w))))
@@ -270,8 +301,13 @@
     (let ((part (first (parts w))))
       (when part
         (multiple-value-bind (cw ch) (measure part m width height)
-          (lay part m (+ x (floor (- width cw) 2))
-               (+ y (floor (- height ch) 2)) cw ch))))))
+          (let ((align (getf (style-of w) :text-align)))
+            (lay part m (case align
+                          ((:start :stretch) x)
+                          (:end (+ x (- width cw)))
+                          (t (+ x (floor (- width cw) 2))))
+                 (+ y (floor (- height ch) 2))
+                 (if (eq align :stretch) width cw) ch)))))))
 
 (defun %covers (w line col)
   (and (<= (top w) line) (< line (bottom w))
@@ -291,8 +327,9 @@
   (:method ((w scroll) line col) (when (%covers w line col) (call-next-method))))
 
 (defun value-at (w col)
-  (let* ((n (max 1 (width w)))
-         (rel (max 0 (min n (- col (left w)))))
+  (let* ((room (let ((knob (getf (style-of w) :thumb-size))) (if knob (floor knob 2) 0)))
+         (n (max 1 (- (width w) (* 2 room))))
+         (rel (max 0 (min n (- col (left w) room))))
          (span (- (high w) (low w))))
     (+ (low w) (round (* (/ rel n) span)))))
 
@@ -304,7 +341,6 @@
     (let ((fn (on-change w)) (v (value-at w col)))
       (when fn (lambda () (funcall fn v))))))
 
-;; the innermost scroll the pointer is over, which is what a wheel moves
 (defun scrolling-under (root line col)
   (let ((found nil))
     (labels ((walk (w)
@@ -317,3 +353,71 @@
 (defun clicked-at (root line col)
   (let ((hit (under root line col)))
     (and hit (clicked hit col))))
+
+(defun hovering (root line col)
+  (let ((found nil))
+    (labels ((walk (w)
+               (when (%covers w line col)
+                 (push w found)
+                 (dolist (part (parts w)) (walk part)))))
+      (when (and root line col) (walk root)))
+    (nreverse found)))
+
+(defun hover (root line col)
+  (let ((now (hovering root line col)))
+    (labels ((walk (w)
+               (setf (hoveredp w) (and (member w now :test #'eq) t))
+               (dolist (part (parts w)) (walk part))))
+      (when root (walk root)))
+    now))
+
+(defun press-at (root line col)
+  (let ((now (hovering root line col)))
+    (dolist (w now) (setf (pressedp w) t))
+    now))
+
+(defun unpress (root)
+  (labels ((walk (w)
+             (setf (pressedp w) nil)
+             (dolist (part (parts w)) (walk part))))
+    (when root (walk root)))
+  root)
+
+(defmethod measure ((w positioned) m aw ah)
+  (declare (ignore m aw ah))
+  (values 0 0))
+
+(defmethod lay ((w positioned) m x y width height)
+  (call-next-method)
+  (let ((part (first (parts w))))
+    (when part
+      (multiple-value-bind (cw ch) (measure part m width height)
+        (lay part m (+ x (positioned-x w)) (+ y (positioned-y w))
+             (or (positioned-width w) cw) (or (positioned-height w) ch))))))
+
+(defmethod measure ((w snapshot) m aw ah)
+  (declare (ignore m aw ah))
+  (values 0 0))
+
+(defun find-hinted (root key)
+  (labels ((walk (w)
+             (cond ((and (hint w) (equal (hint w) key)) w)
+                   (t (some #'walk (parts w))))))
+    (and root (walk root))))
+
+(defmethod measure ((w anchored) m aw ah)
+  (declare (ignore m aw ah))
+  (values 0 0))
+
+(defmethod lay ((w anchored) m x y width height)
+  (call-next-method)
+  (let ((part (first (parts w)))
+        (target (find-hinted *laid-root* (anchored-to w))))
+    (when (and part target)
+      (multiple-value-bind (cw ch) (measure part m width height)
+        (let* ((wide (if (anchored-match w) (max cw (- (right target) (left target))) cw))
+               (room (bottom *laid-root*))
+               (y (if (and (> (+ (bottom target) ch) room) (>= (- (top target) ch) 0))
+                      (- (top target) ch)
+                      (bottom target))))
+          (lay part m (left target) y wide ch))))))

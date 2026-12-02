@@ -1,6 +1,6 @@
-(defpackage #:sill/mode
+(defpackage #:harbor/mode
   (:use #:cl)
-  (:local-nicknames (#:g #:sill/graph))
+  (:local-nicknames (#:g #:harbor/graph))
   (:export
    #:key #:make-key #:parse-key #:chord #:spelled #:keysym-name
    #:key-sym #:key-ctrl #:key-meta #:key-shift #:key-super
@@ -8,15 +8,13 @@
    #:mode #:define-mode #:modes #:mode-named #:current-mode #:with-mode
    #:global-map #:global-set-key #:global-unset-key
    #:define-key #:undefine-key #:lookup-key #:keys-in-force #:chords-in-force
-   #:press #:pending #:prefixp #:*unbound*
+   #:chords-to-grab #:typing-key-p
+   #:surface-mode #:settle #:*focused-name* #:*focused-mode*
+   #:press #:pending #:prefixp #:*unbound* #:*run*
    #:mode-value #:setq-mode #:setq-default))
-(in-package #:sill/mode)
+(in-package #:harbor/mode)
 
 (defvar *interned* (make-hash-table :test 'equal :synchronized t))
-
-;;; One table. What a chord is spelled, then every keysym that means it -- the
-;;; first of which is the one to ask xkb for. Two tables kept by hand drifted:
-;;; Esc spelled to Escape and Escape had no way back.
 
 (defparameter +keysyms+
   '(("SPC"      "space" "Space")
@@ -38,7 +36,7 @@
   (if (< (length sym) 2)
       sym
       (or (first (find sym +keysyms+
-                       :test (lambda (said row) (member said row :test #'string-equal))))
+                       :test (lambda (sym row) (member sym row :test #'string-equal))))
           sym)))
 
 (defun keysym-name (sym)
@@ -77,10 +75,6 @@
                       (write-string (key-sym k) s)))
                   (if (listp keys) keys (list keys)))))
 
-;;; What a chord puts in, if anything. A key with a modifier on it is a
-;;; command; a key without one that stands for a single character is that
-;;; character, and SPC is the space it is spelled out of.
-
 (defun self-inserting (spec)
   (let ((keys (chord spec)))
     (when (= 1 (length keys))
@@ -97,4 +91,3 @@
     (if (and (null keys) (plusp (length spec)))
         (list (parse-key "SPC"))
         (mapcar #'parse-key keys))))
-

@@ -1,10 +1,10 @@
-(defpackage #:sill/test
-  (:use #:cl #:fiveam #:sill)
-  (:local-nicknames (#:g #:sill/graph) (#:ui #:sill/ui) (#:dev #:sill/dev)
-                    (#:sh #:sill/sh) (#:wm #:sill/wm) (#:mode #:sill/mode))
+(defpackage #:harbor/test
+  (:use #:cl #:fiveam #:harbor)
+  (:local-nicknames (#:g #:harbor/graph) (#:ui #:harbor/ui) (#:dev #:harbor/dev)
+                    (#:sh #:harbor/sh) (#:wm #:harbor/wm) (#:mode #:harbor/mode))
   (:shadowing-import-from #:fiveam #:run)
   (:export #:run-them #:all))
-(in-package #:sill/test)
+(in-package #:harbor/test)
 
 (def-suite all)
 

@@ -1,4 +1,4 @@
-(in-package #:sill/dev)
+(in-package #:harbor/dev)
 
 (defun %backlight () (first (directory "/sys/class/backlight/*/")))
 
@@ -20,12 +20,12 @@
               :writes (lambda (value)
                         (when (%backlight)
                           (sh:argv "brightnessctl" "--class=backlight" "set"
-                                   (format nil "~d%" (max 1 (clamped said))))))))
+                                   (format nil "~d%" (max 1 (clamped value))))))))
 
 (defdriver screen (:needs "light")
   (brightness :reads  (%brightness) :else 0
               :writes (lambda (value)
-                        (sh:argv "light" "-S" (max 1 (clamped said))))))
+                        (sh:argv "light" "-S" (max 1 (clamped value))))))
 
 (defdriver screen ()
   (brightness :reads (%brightness) :else 0))

@@ -1,8 +1,8 @@
-(defpackage #:sill/wayland/protocol
+(defpackage #:harbor/wayland/protocol
   (:use #:cl #:wayflan-client #:wayflan-client.xdg-shell))
-(in-package #:sill/wayland/protocol)
+(in-package #:harbor/wayland/protocol)
 
 (xyz.shunter.wayflan.client.scanner:wl-include
   (asdf:system-relative-pathname
-   :sill/wayland "src/wayland/protocol/wlr-layer-shell-unstable-v1.xml")
+   :harbor/wayland "src/wayland/protocol/wlr-layer-shell-unstable-v1.xml")
   :export t)

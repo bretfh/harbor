@@ -1,0 +1,12 @@
+--- a/river/XwaylandWindow.zig
++++ b/river/XwaylandWindow.zig
+@@ -147,6 +147,9 @@
+         xwindow.xsurface.setMinimized(false);
+     }
+     xwindow.xsurface.activate(activated);
++    if (activated) {
++        xwindow.xsurface.restack(null, .above);
++    }
+ }
+ 
+ fn handleDestroy(listener: *wl.Listener(void)) void {

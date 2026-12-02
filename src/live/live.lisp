@@ -1,14 +1,9 @@
-(defpackage #:sill/live
+(defpackage #:harbor/live
   (:use #:cl)
-  (:local-nicknames (#:g #:sill/graph) (#:ui #:sill/ui) (#:wl #:sill/wayland))
+  (:local-nicknames (#:g #:harbor/graph) (#:ui #:harbor/ui) (#:wl #:harbor/wayland))
   (:export #:start-slynk #:stop-slynk #:slynk-running-p #:*port* #:*interface*
            #:refresh #:on-wayland #:on-work #:current-screen))
-(in-package #:sill/live)
-
-;;; A window manager you cannot talk to while it runs is one you can only
-;;; restart. This is the same slynk an editor connects to anywhere else; what
-;;; is particular to sill is which thread a form runs on, and that a function
-;;; redefined under a running image has moved nothing any surface read.
+(in-package #:harbor/live)
 
 (defvar *port* 4005)
 (defvar *interface* "127.0.0.1")
@@ -32,23 +27,19 @@
 
 (defun current-screen () (first (wl:screens)))
 
-;;; Which thread a form runs on. Every wayland proxy belongs to the wayland
-;;; thread and nothing else may touch one; everything a surface is worked out
-;;; from belongs to the work thread. A form on-key at an editor is on neither.
-
 (defun %there (hand thunk what)
   (let ((gate (bordeaux-threads:make-semaphore))
-        (said nil)
+        (answer nil)
         (broke nil))
     (funcall hand
              (lambda ()
                (unwind-protect
-                    (handler-case (setf said (multiple-value-list (funcall thunk)))
+                    (handler-case (setf answer (multiple-value-list (funcall thunk)))
                       (error (c) (setf broke c)))
                  (bordeaux-threads:signal-semaphore gate))))
     (unless (bordeaux-threads:wait-on-semaphore gate :timeout 10)
       (error "~a did not answer within ten seconds" what))
-    (if broke (error broke) (values-list said))))
+    (if broke (error broke) (values-list answer))))
 
 (defmacro on-wayland (&body body)
   `(let ((s (current-screen)))
@@ -63,9 +54,6 @@
          (%there (lambda (thunk) (wl:on-work s thunk))
                  (lambda () ,@body) "the work thread")
          (progn ,@body))))
-
-;;; What a redefinition needs. Nothing a surface read has moved, so the memo
-;;; still stands and the builder would not run again; this says the code did.
 
 (defun refresh (&rest names)
   (g:forget (ui:faces))

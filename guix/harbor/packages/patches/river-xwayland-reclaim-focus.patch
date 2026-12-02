@@ -1,0 +1,37 @@
+--- a/river/XwaylandWindow.zig
++++ b/river/XwaylandWindow.zig
+@@ -152,9 +152,25 @@
+     }
+ }
+ 
++fn reclaimFocus(gone: *XwaylandWindow) void {
++    var it = server.wm.windows.iterator();
++    while (it.next()) |window| {
++        switch (window.impl) {
++            .xwayland => |*xwindow| {
++                if (xwindow != gone and window.configure_sent.activated) {
++                    xwindow.xsurface.activate(true);
++                }
++            },
++            else => {},
++        }
++    }
++}
++
+ fn handleDestroy(listener: *wl.Listener(void)) void {
+     const xwindow: *XwaylandWindow = @fieldParentPtr("destroy", listener);
+ 
++    reclaimFocus(xwindow);
++
+     // Remove listeners that are active for the entire lifetime of the window
+     xwindow.destroy.link.remove();
+     xwindow.associate.link.remove();
+@@ -231,6 +247,8 @@
+ fn handleUnmap(listener: *wl.Listener(void)) void {
+     const xwindow: *XwaylandWindow = @fieldParentPtr("unmap", listener);
+ 
++    reclaimFocus(xwindow);
++
+     xwindow.xsurface.surface.?.data = null;
+ 
+     xwindow.window.unmap();

@@ -1,4 +1,4 @@
-(in-package #:sill/dev)
+(in-package #:harbor/dev)
 
 (defun %sinks ()
   (loop :for line :in (sh:lines (sh:sh "wpctl status"))
@@ -34,7 +34,7 @@ there is to play through"
            (volume :reads (%volume) :else 0
                    :writes (lambda (value)
                              (sh:argv "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@"
-                                      (format nil "~d%" (clamped said)))))
+                                      (format nil "~d%" (clamped value)))))
            (muted :reads (%mutedp)
                   :writes (writes-line "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
            (sinks :reads (%sinks) :writes (writes-argv "wpctl" "set-default"))
@@ -43,6 +43,6 @@ there is to play through"
 (defdriver audio (:needs "pamixer")
            (volume :reads (sh:number-in (sh:sh "pamixer --get-volume")) :else 0
                    :writes (lambda (value)
-                             (sh:argv "pamixer" "--set-volume" (clamped said))))
+                             (sh:argv "pamixer" "--set-volume" (clamped value))))
            (muted :reads (and (search "true" (sh:sh "pamixer --get-mute")) t)
                   :writes (writes-line "pamixer --toggle-mute")))

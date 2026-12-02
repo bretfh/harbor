@@ -1,8 +1,4 @@
-(in-package #:sill/user)
-
-;;; What sill shows when there is no config of your own. It is a config: every
-;;; form below is one a config can write, and sill loads this file the same way
-;;; it would load yours.
+(in-package #:harbor/user)
 
 (style ".bar" :background-color (glass :bg 0.9) :padding "10px" :min-width "56px")
 (style ".pill" :background-color (color :bg-alt) :color (color :fg)
@@ -58,11 +54,10 @@
 
 (defun window-pill (each i)
   (declare (ignore i))
-  (let ((id (getf each :id))
-        (said (getf each :title)))
-    (button :class (list "window" (when (eql id (current-window)) "on"))
-            :on-click (lambda () (window-focus id))
-            (label (if (plusp (length said)) said "(no title)")))))
+  (let ((title (window-title each)))
+    (button :class (list "window" (when (eq each (current-window)) "on"))
+            :on-click (lambda () (window-focus each))
+            (label (if (plusp (length title)) title "(no title)")))))
 
 (defsurface windows (:top 8 :right 8)
   (column :class "panel" :align :stretch :spacing 4
@@ -77,24 +72,18 @@
 (global-set-key "s-k"   '(window-previous))
 (global-set-key "s-w"   '(toggle "windows"))
 
-;;; Reading a line. The list is a place, so it filters as you type and
-;;; reshuffles as the world moves under it.
-
 (style ".read" :background-color (glass :bg) :border-radius (radius)
                :padding "14px" :margin "120px"
                :border-width "1px" :border-style "solid" :border-color (color :border))
 (style ".read-prompt" :color (color :fg-alt) :font-weight "bold" :padding "0 8px 0 0")
 (style ".read-query" :color (color :fg))
-(style ".read-caret" :color (color :accent) :font-weight "bold")
+(style ".read-caret" :background-color (color :accent) :min-width "2px" :min-height "15px")
 (style ".read-line" :padding "0 0 8px 0")
 (style ".read-row" :padding "4px 8px" :border-radius (radius) :color (color :fg-dim))
 (style ".read-row.on" :background-color (color :accent) :color (color :accent-fg))
 (style ".read-count" :color (color :fg-dim) :font-size "11px" :padding "6px 0 0 0")
 
-(defun window-titles ()
-  (mapcar (lambda (w) (getf w :title)) (windows)))
-
 (global-set-key "s-x"
   '(read-from "Window: " 'windows
-              :text (lambda (w) (getf w :title))
-              :on-choose (lambda (w) (window-focus (getf w :id)))))
+              :text #'window-title
+              :on-choose #'window-focus))

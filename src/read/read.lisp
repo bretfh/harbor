@@ -1,9 +1,4 @@
-(in-package #:sill/read)
-
-;;; Reading something with completion: a surface that holds the keyboard, a
-;;; query you type into, and a list that filters as you type. Everything it
-;;; shows is worked out from places, so a list that is a place -- the windows,
-;;; say -- reshuffles under the prompt while it is up, with no keystroke.
+(in-package #:harbor/read)
 
 (defvar *reading* (g:make-cell nil))
 
@@ -14,30 +9,34 @@
    (row       :initarg :row       :reader row-of)
    (on-choose :initarg :on-choose :reader on-choose)
    (on-cancel :initarg :on-cancel :reader on-cancel :initform nil)
-   (was-mode  :initarg :was-mode  :reader was-mode  :initform nil)
-   (query     :initform (g:make-cell "") :reader query)
-   (point     :initform (g:make-cell 0)  :reader point)
+   (on        :initarg :on        :reader shown-on  :initform "read")
+   (line      :reader line-of)
    (index     :initform (g:make-cell 0)  :reader index)
    (found     :reader found)))
 
 (defmethod print-object ((it prompt) stream)
-  (print-unreadable-object (it stream :type t)
-    (format stream "~a~s" (read-prompt it) (g:value (query it)))))
+           (print-unreadable-object (it stream :type t)
+                                    (format stream "~a~s" (read-prompt it) (g:value (query it)))))
 
-;; the list a config handed over: a list as it stands, or a place or a name to
-;; read, so what it answers now is what the prompt shows now.
 (defun %items (it)
-  (let* ((said (items it))
-         (p (g:place said)))
+  (let* ((items (items it))
+         (p (g:place items)))
     (cond (p (let ((v (g:value p))) (if (listp v) v (list v))))
-          ((functionp said) (funcall said))
-          ((listp said) said)
-          (t (list said)))))
+          ((functionp items) (funcall items))
+          ((listp items) items)
+          (t (list items)))))
+
+(defun query (it) (text-cell (line-of it)))
+(defun point (it) (point-cell (line-of it)))
 
 (defmethod initialize-instance :after ((it prompt) &key)
-  (setf (slot-value it 'found)
-        (g:make-derived
-         (lambda () (matches (g:value (query it)) (%items it) (text-of it))))))
+           (setf (slot-value it 'line)
+                 (make-line :on-edit (lambda (text)
+                                       (declare (ignore text))
+                                       (setf (g:value (index it)) 0))))
+           (setf (slot-value it 'found)
+                 (g:make-derived
+                  (lambda () (matches (g:value (query it)) (%items it) (text-of it))))))
 
 (defun readingp () (and (g:value *reading*) t))
 
@@ -45,6 +44,8 @@
 
 (defun read-query () (let ((it (%now))) (when it (g:value (query it)))))
 (defun read-point () (let ((it (%now))) (when it (g:value (point it)))))
+
+(defun read-on () (let ((it (%now))) (when it (shown-on it))))
 
 (defun read-candidates ()
   (let ((it (%now))) (when it (g:value (found it)))))
@@ -57,69 +58,70 @@
   (let ((all (read-candidates)) (at (read-index)))
     (when (and all at) (nth at all))))
 
-;;; What the surface shows. A config restyles it like anything else, and can
-;;; replace it outright by declaring a surface called "read" of its own.
-
-(defun %caret (said at)
-  (let ((at (max 0 (min (length said) at))))
+(defun %caret (query at)
+  (let ((at (max 0 (min (length query) at))))
     (ui:row :class "read-query"
-      (ui:label (subseq said 0 at))
-      (ui:label "▏" :class "read-caret")
-      (ui:label (subseq said at)))))
+            (ui:label (subseq query 0 at))
+            (ui:stack :class "read-caret")
+            (ui:label (subseq query at)))))
 
 (defun %default-row (it item chosenp)
   (ui:row :class (list "read-row" (when chosenp "on"))
-    (ui:label (princ-to-string (funcall (text-of it) item)))))
+          (ui:label (princ-to-string (funcall (text-of it) item)))))
+
+(defparameter +rows+ 12)
+
+(defun %around (all at)
+  (let* ((n (length all))
+         (start (max 0 (min (max 0 (- n +rows+)) (- at (floor +rows+ 2))))))
+    (values start (subseq all start (min n (+ start +rows+))))))
 
 (defun %tree ()
   (let ((it (%now)))
     (if (null it)
         (ui:label "")
-        (let* ((all (g:value (found it)))
-               (at (max 0 (min (max 0 (1- (length all))) (g:value (index it))))))
-          (ui:column :class "read" :align :stretch :spacing 6
-            (ui:row :class "read-line" :align :center
-              (ui:label (read-prompt it) :class "read-prompt")
-              (%caret (g:value (query it)) (g:value (point it))))
-            (ui:scroll :class "read-list" :fixed-height 320
-                       :offset (* 0 at)
-              (ui:column :align :stretch
-                (loop :for item :in all
-                      :for i :from 0
-                      :collect (let ((i i) (item item))
-                                 (ui:button :on-click (lambda ()
-                                                        (setf (g:value (index it)) i)
-                                                        (read-accept))
-                                   (if (row-of it)
-                                       (funcall (row-of it) item (= i at))
-                                       (%default-row it item (= i at))))))))
-            (ui:label (format nil "~d/~d" (if all (1+ at) 0) (length all))
-                      :class "read-count"))))))
+      (let* ((all (g:value (found it)))
+             (at (max 0 (min (max 0 (1- (length all))) (g:value (index it))))))
+        (multiple-value-bind (start rows) (%around all at)
+                             (ui:column :class "read" :align :stretch :spacing 6
+                                        (ui:row :class "read-line" :align :center
+                                                (ui:label (read-prompt it) :class "read-prompt")
+                                                (%caret (g:value (query it)) (g:value (point it))))
+                                        (ui:column :class "read-list" :align :stretch
+                                                   (loop :for item :in rows
+                                                         :for i :from start
+                                                         :collect (let ((i i) (item item))
+                                                                    (ui:button :class "read-choice" :on-click (lambda ()
+                                                                                           (setf (g:value (index it)) i)
+                                                                                           (read-accept))
+                                                                               (if (row-of it)
+                                                                                   (funcall (row-of it) item (= i at))
+                                                                                 (%default-row it item (= i at)))))))
+                                        (ui:label (format nil "~d/~d" (if all (1+ at) 0) (length all))
+                                                  :class "read-count")))))))
 
 (defun %surface ()
   (or (ui:surface "read")
       (ui:create-surface "read" #'%tree
                          :top 0 :left 0 :right 0 :keyboard t)))
 
-;;; Opening and closing
-
-(defun read-from (prompt items &key (text #'identity) row on-choose on-cancel)
+(defun read-from (prompt items &key (text #'identity) row on-choose on-cancel on)
   (let ((it (make-instance 'prompt :prompt prompt :items items
-                                    :text-of text :row row
-                                    :on-choose on-choose :on-cancel on-cancel
-                                    :was-mode (mode:current-mode))))
+                           :text-of text :row row :on (or on "read")
+                           :on-choose on-choose :on-cancel on-cancel)))
     (setf (g:value *reading*) it)
+    (setf (mode:surface-mode (or on "read")) 'reading)
     (setf (mode:current-mode) 'reading)
-    (setf (ui:visiblep (%surface)) t)
+    (setf (ui:visiblep (if on (ui:surface on) (%surface))) t)
     it))
 
 (defun %close ()
   (let ((it (%now)))
     (when it
       (setf (g:value *reading*) nil)
-      (setf (mode:current-mode) (was-mode it))
-      (let ((s (ui:surface "read")))
+      (let ((s (ui:surface (shown-on it))))
         (when s (setf (ui:visiblep s) nil)))
+      (mode:settle)
       it)))
 
 (defun read-cancel ()
@@ -130,14 +132,16 @@
 (defun read-accept ()
   (let* ((it (%now))
          (chosen (read-chosen))
-         (said (read-query)))
+         (query (read-query)))
     (when it
       (%close)
       (let ((does (on-choose it)))
-        (when does (funcall does (or chosen said)))))
+        (when does (funcall does (or chosen query)))))
     t))
 
-;;; Moving about
+(defun read-choose (at)
+  (let ((it (%now)))
+    (when it (setf (g:value (index it)) at) (read-accept))))
 
 (defun read-next ()
   (let* ((it (%now)) (all (and it (g:value (found it)))))
@@ -154,73 +158,25 @@
 (defun read-complete ()
   (let ((it (%now)) (chosen (read-chosen)))
     (when (and it chosen)
-      (let ((said (princ-to-string (funcall (text-of it) chosen))))
-        (setf (g:value (query it)) said
-              (g:value (point it)) (length said))))
+      (let ((text (princ-to-string (funcall (text-of it) chosen))))
+        (setf (g:value (query it)) text
+              (g:value (point it)) (length text))))
     t))
 
-;;; Editing the query
-
-(defun %put (said at)
-  (let ((it (%now)))
-    (when it
-      (setf (g:value (query it)) said
-            (g:value (point it)) (max 0 (min (length said) at))
-            (g:value (index it)) 0))
-    t))
+(defmacro %editing (does)
+  `(let ((it (%now)))
+     (when it (,does (line-of it)))
+     t))
 
 (defun read-insert (text)
-  (let* ((it (%now)) (said (and it (g:value (query it)))))
-    (when it
-      (let ((at (max 0 (min (length said) (g:value (point it))))))
-        (%put (concatenate 'string (subseq said 0 at) text (subseq said at))
-              (+ at (length text)))))
-    t))
+  (let ((it (%now))) (when it (line-insert (line-of it) text)) t))
 
-(defun read-delete-backward ()
-  (let* ((it (%now)) (said (and it (g:value (query it)))))
-    (when (and it (plusp (g:value (point it))))
-      (let ((at (g:value (point it))))
-        (%put (concatenate 'string (subseq said 0 (1- at)) (subseq said at)) (1- at))))
-    t))
-
-(defun read-delete-forward ()
-  (let* ((it (%now)) (said (and it (g:value (query it)))))
-    (when (and it (< (g:value (point it)) (length said)))
-      (let ((at (g:value (point it))))
-        (%put (concatenate 'string (subseq said 0 at) (subseq said (1+ at))) at)))
-    t))
-
-(defun read-beginning ()
-  (let ((it (%now))) (when it (setf (g:value (point it)) 0)) t))
-
-(defun read-end ()
-  (let ((it (%now)))
-    (when it (setf (g:value (point it)) (length (g:value (query it))))) t))
-
-(defun read-backward ()
-  (let ((it (%now)))
-    (when it (setf (g:value (point it)) (max 0 (1- (g:value (point it)))))) t))
-
-(defun read-forward ()
-  (let ((it (%now)))
-    (when it (setf (g:value (point it))
-                   (min (length (g:value (query it))) (1+ (g:value (point it)))))))
-  t)
-
-(defun read-kill-line ()
-  (let* ((it (%now)) (said (and it (g:value (query it)))))
-    (when it (%put (subseq said 0 (g:value (point it))) (g:value (point it))))
-    t))
-
-(defun read-clear () (%put "" 0))
-
-(defun read-kill-word ()
-  (let* ((it (%now)) (said (and it (g:value (query it)))))
-    (when it
-      (let* ((at (g:value (point it)))
-             (head (string-right-trim " " (subseq said 0 at)))
-             (cut (or (position #\Space head :from-end t) -1)))
-        (%put (concatenate 'string (subseq head 0 (1+ cut)) (subseq said at))
-              (1+ cut))))
-    t))
+(defun read-delete-backward () (%editing line-delete-backward))
+(defun read-delete-forward () (%editing line-delete-forward))
+(defun read-beginning () (%editing line-beginning))
+(defun read-end () (%editing line-end))
+(defun read-backward () (%editing line-backward))
+(defun read-forward () (%editing line-forward))
+(defun read-kill-line () (%editing line-kill-line))
+(defun read-clear () (%editing line-clear))
+(defun read-kill-word () (%editing line-kill-word))

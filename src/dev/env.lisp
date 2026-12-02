@@ -1,4 +1,4 @@
-(in-package #:sill/dev)
+(in-package #:harbor/dev)
 
 (defun %environment-rows ()
   (loop :for entry :in (sb-ext:posix-environ)
@@ -7,10 +7,10 @@
                        (let ((name name)) (lambda () (uiop:getenv name)))
                        (let ((name name))
                          (lambda (value)
-                           (if (null said)
+                           (if (null value)
                                (sb-posix:unsetenv name)
-                               (sb-posix:setenv name (princ-to-string said) 1))
-                           said)))))
+                               (sb-posix:setenv name (princ-to-string value) 1))
+                           value)))))
 
 (defdevice env :describes "the environment this image was started in")
 

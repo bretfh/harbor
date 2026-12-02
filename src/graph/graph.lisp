@@ -1,4 +1,4 @@
-(defpackage #:sill/graph
+(defpackage #:harbor/graph
   (:use #:cl)
   (:export
    #:place #:cell #:derived #:make-cell #:make-derived
@@ -6,10 +6,10 @@
    #:depend-on #:depend #:undepend #:livep #:forget
    #:later #:repeat #:cancel #:stop-work
    #:watch #:unwatch #:watcher #:subject
-   #:cas-p #:emptied #:note #:*to*
+   #:cas-p #:emptied #:note #:complain #:noting #:*to*
    #:*broke* #:*await-inline* #:*give-up-seconds* #:*retry-seconds*
-   #:*slow-after-seconds*))
-(in-package #:sill/graph)
+   #:*slow-after-seconds* #:*workers* #:*most-workers*))
+(in-package #:harbor/graph)
 
 (defvar *reading* nil)
 (defvar *visiting* nil)
@@ -72,17 +72,12 @@
   (:method ((a number) (b number)) (= a b))
   (:method ((a string) (b string)) (string= a b)))
 
-;;; What a name means. A device reading answers to its own symbol, so a widget
-;;; bound to 'audio-volume and a form that writes (audio-volume) reach the same
-;;; place; sill/dev is where that method lands.
-
 (defvar *named* (make-hash-table :test 'eq :synchronized t))
 
 (defgeneric place (x)
   (:method (x) (declare (ignore x)) nil)
   (:method ((x place)) x)
-  ;; a name may stand for a place that is not made until it is asked for, so
-  ;; what was given for one is either the place or a way to reach it.
+
   (:method ((x symbol))
     (let ((it (gethash x *named*)))
       (if (functionp it) (funcall it) it))))
@@ -139,10 +134,6 @@
         (dolist (each (dependents x)) (touch each)))))
   x)
 
-;;; What a press or a click does: a function runs, a quoted form is evaluated,
-;;; and a place is written. One reading, so :on-click and global-set-key take
-;;; the same thing.
-
 (defun as-handler (does)
   (typecase does
     (null nil)
@@ -155,24 +146,50 @@
 
 (defvar *to* *error-output*)
 
+(defvar *noting* (sb-thread:make-mutex :name "note"))
+
+(defun %stamp ()
+  (multiple-value-bind (s m h) (get-decoded-time)
+    (format nil "~2,'0d:~2,'0d:~2,'0d" h m s)))
+
 (defun note (control &rest args)
   (when *to*
-    (format *to* "~&~a~%" (apply #'format nil control args))
-    (force-output *to*))
+    (let ((text (apply #'format nil control args)))
+      (sb-thread:with-recursive-lock (*noting*)
+        (format *to* "~&~a ~a~%" (%stamp) text)
+        (force-output *to*))))
   nil)
 
-;;; The threads a recompute runs on, and the clock that asks for one
+(defun complain (what condition)
+  (when *to*
+    (sb-thread:with-recursive-lock (*noting*)
+      (format *to* "~&~a ~@[~a: ~]~a~%" (%stamp) what
+              (remove #\Newline (princ-to-string condition)))
+      (ignore-errors
+       (let ((*print-pretty* nil) (*print-length* 6) (*print-level* 3))
+         (sb-debug:print-backtrace :count 15 :stream *to*)))
+      (force-output *to*)))
+  nil)
+
+(defmacro noting (what &body body)
+  (let ((out (gensym "NOTING")))
+    `(block ,out
+       (handler-bind ((error (lambda (c) (complain ,what c) (return-from ,out nil))))
+         ,@body))))
 
 (defvar *workers* 4)
+(defvar *most-workers* 32)
 (defvar *pool* nil)
 (defvar *ticks* nil)
 (defvar *clock* nil)
+(defvar *winding* (bordeaux-threads:make-lock "harbor/clock"))
 
 (defstruct (pool (:copier nil))
   threads
   (queue nil)
-  (lock (bordeaux-threads:make-lock "sill/work"))
+  (lock (bordeaux-threads:make-lock "harbor/work"))
   (gate (bordeaux-threads:make-condition-variable))
+  (busy 0 :type sb-ext:word)
   (stopping nil))
 
 (defstruct (tick (:constructor %tick (every does)) (:copier nil))
@@ -188,8 +205,14 @@
   (loop :until (pool-stopping p)
         :for thunk := (%take p)
         :when thunk
-          :do (handler-case (funcall thunk)
-                (error (c) (when *broke* (funcall *broke* c nil))))))
+          :do (sb-ext:atomic-incf (pool-busy p))
+              (unwind-protect
+                   (block one
+                     (handler-bind ((error (lambda (c)
+                                             (when *broke* (complain "the work" c))
+                                             (return-from one nil))))
+                       (funcall thunk)))
+                (sb-ext:atomic-decf (pool-busy p)))))
 
 (defun %pool ()
   (or *pool*
@@ -197,13 +220,21 @@
         (setf (pool-threads p)
               (loop :repeat *workers*
                     :collect (bordeaux-threads:make-thread
-                              (lambda () (%works p)) :name "sill/work")))
+                              (lambda () (%works p)) :name "harbor/work")))
         (setf *pool* p))))
+
+(defun %grow (p)
+  (when (and (> (+ (pool-busy p) (length (pool-queue p)))
+                (length (pool-threads p)))
+             (< (length (pool-threads p)) *most-workers*))
+    (push (bordeaux-threads:make-thread (lambda () (%works p)) :name "harbor/work")
+          (pool-threads p))))
 
 (defun later (thunk)
   (let ((p (%pool)))
     (bordeaux-threads:with-lock-held ((pool-lock p))
       (setf (pool-queue p) (append (pool-queue p) (list thunk)))
+      (%grow p)
       (bordeaux-threads:condition-notify (pool-gate p)))
     thunk))
 
@@ -213,22 +244,29 @@
   (loop
     (let ((due nil) (wait 1))
       (dolist (each *ticks*)
-        (cond ((tick-gone each))
-              ((<= (tick-due each) (%now))
-               (setf (tick-due each) (+ (%now) (tick-every each)))
-               (push each due))
-              (t (setf wait (min wait (max 0.01 (- (tick-due each) (%now))))))))
+        (unless (tick-gone each)
+          (when (<= (tick-due each) (%now))
+            (setf (tick-due each) (+ (%now) (tick-every each)))
+            (push each due))))
       (dolist (each due) (later (tick-does each)))
       (sb-ext:atomic-update *ticks* (lambda (had) (remove-if #'tick-gone had)))
-      (unless *ticks* (setf *clock* nil) (return))
+      (bordeaux-threads:with-lock-held (*winding*)
+        (unless *ticks* (setf *clock* nil) (return)))
+      (dolist (each *ticks*)
+        (unless (tick-gone each)
+          (setf wait (min wait (max 0.001 (- (tick-due each) (%now)))))))
       (sleep wait))))
+
+(defun %wind ()
+  (bordeaux-threads:with-lock-held (*winding*)
+    (unless *clock*
+      (setf *clock* (bordeaux-threads:make-thread #'%ticking :name "harbor/clock")))))
 
 (defun repeat (seconds does)
   (let ((it (%tick seconds does)))
     (setf (tick-due it) (+ (%now) seconds))
     (sb-ext:atomic-update *ticks* (lambda (had) (cons it had)))
-    (unless *clock*
-      (setf *clock* (bordeaux-threads:make-thread #'%ticking :name "sill/clock")))
+    (%wind)
     it))
 
 (defun cancel (it) (setf (tick-gone it) t) it)
@@ -244,8 +282,6 @@
         (ignore-errors (bordeaux-threads:join-thread each))))
     (setf *pool* nil)
     nil))
-
-;;; What is worked out, and what it is worked out from
 
 (defstruct (memo (:constructor memo (value from at)) (:copier nil) (:predicate memop))
   value from at)
@@ -286,7 +322,7 @@
 (defun %waiter (n)
   (or (waiting n)
       (progn (cas-p (slot-value n 'waiting) nil
-                    (cons (bordeaux-threads:make-lock "sill/working")
+                    (cons (bordeaux-threads:make-lock "harbor/working")
                           (bordeaux-threads:make-condition-variable)))
              (waiting n))))
 
@@ -414,9 +450,6 @@
       (progn (value x) x)
       (%noted x (current-mtime x) x)))
 
-;; A memo stands until what it read moves. When it is the code that moved and
-;; not the data -- a function redefined under a running image -- nothing read
-;; anything different, so this is how you say so.
 (defun forget (n)
   (when (typep n 'derived)
     (setf (cached n) +unread+)

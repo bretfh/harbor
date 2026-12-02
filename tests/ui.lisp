@@ -1,13 +1,13 @@
-(in-package #:sill/test)
+(in-package #:harbor/test)
 
 (def-suite ui :in all)
 (in-suite ui)
 
 (defclass counted (medium) ())
 
-(defmethod text-size ((m counted) said font)
-  (declare (ignore font))
-  (values (length said) 1))
+(defmethod text-size ((m counted) text font &optional bold family)
+  (declare (ignore font bold family))
+  (values (length text) 1))
 
 (defun laid (tree &optional (width 40) (height 6))
   (let ((m (make-instance 'counted)))
@@ -92,14 +92,14 @@
     (setf (active) was)))
 
 (test the-part-on-top-is-the-part-a-click-lands-on
-  (let* ((said nil)
-         (under (button :on-click (lambda () (push :under said)) (label "aa")))
-         (over (button :on-click (lambda () (push :over said)) (label "aa")))
+  (let* ((did nil)
+         (under (button :on-click (lambda () (push :under did)) (label "aa")))
+         (over (button :on-click (lambda () (push :over did)) (label "aa")))
          (s (laid (stack under over) 4 2)))
     (let ((thunk (ui:clicked-at s 0 1)))
       (is (functionp thunk))
       (funcall thunk)
-      (is (equal '(:over) said)))))
+      (is (equal '(:over) did)))))
 
 (test a-slider-set-by-a-click-writes-where-it-was-bound
   (let* ((v (make-cell 0))
@@ -154,6 +154,26 @@
     (is (null (visiblep "probe-two")))
     (forget-surface "probe-two")))
 
+(test a-rule-that-sets-the-face-reaches-the-widget
+  (style ".heavy" :font-weight "bold" :font-family "\"Some Face\", monospace")
+  (let ((w (label "x" :class "heavy")))
+    (after-laying (w)
+      (is (eq t (ui:boldp w)))
+      (is (string= "Some Face" (ui:family-of w)))))
+  (let ((w (label "x")))
+    (after-laying (w)
+      (is (null (ui:boldp w)))
+      (is (null (ui:family-of w))))))
+
+(test a-face-that-is-bold-is-bold-without-a-rule
+  (set-face :loud '(:fg fg :bold t :underline t))
+  (let ((w (label "x" :face :loud)))
+    (after-laying (w)
+      (is (eq t (ui:boldp w)))
+      (is (eq t (ui:underlinep w)))
+      (is (null (ui:italicp w)))))
+  (set-face :loud nil))
+
 (test a-selector-that-names-nothing-says-so
   (signals error (style "bar" :padding "8px"))
   (signals error (style ".pill, wrong" :padding "8px"))
@@ -165,7 +185,7 @@
   (style ".one" :color "#030303")
   (let ((w (label "x" :class "one two")))
     (after-laying (w)
-      ;; same specificity, so source order decides, and .one was written last
+
       (is (equal '(3 3 3) (getf (style-of w) :color)))))
   (style ".two" :color "#040404")
   (let ((w (label "x" :class "one two")))
@@ -208,6 +228,47 @@
       (is (= 0 (ui:anchor-reserve a))))
     (forget-surface "loose")))
 
+(defun rect-of (s &optional (output '(0 0 1280 720)))
+  (multiple-value-list (ui:anchor-rect (value (where s)) output)))
+
+(test a-strip-spans-the-axis-it-is-anchored-to-and-sits-off-the-other
+  (let ((s (create-surface "r-strip" (lambda () (label "x"))
+                           :left 0 :top 0 :bottom 0 :width 36 :reserve t)))
+    (setf (value (size s)) (list :width 36 :height 720))
+    (is (equal '(0 0 36 720) (rect-of s)))
+    (forget-surface "r-strip")))
+
+(test a-corner-sits-that-far-off-both-edges-at-what-it-measured
+  (let ((s (create-surface "r-corner" (lambda () (label "x")) :top 8 :right 8)))
+    (setf (value (size s)) (list :width 120 :height 40))
+    (is (equal '(1152 8 120 40) (rect-of s)))
+    (forget-surface "r-corner")))
+
+(test a-surface-anchored-to-both-edges-of-both-axes-is-the-output-less-margins
+  (let ((s (create-surface "r-paper" (lambda () (label "x"))
+                           :top 0 :left 0 :right 0 :bottom 12)))
+    (setf (value (size s)) (list :width 120 :height 40))
+    (is (equal '(0 0 1280 708) (rect-of s)))
+    (forget-surface "r-paper")))
+
+(test a-surface-anchored-to-nothing-is-in-the-middle
+  (let ((s (create-surface "r-loose" (lambda () (label "x")))))
+    (setf (value (size s)) (list :width 90 :height 30))
+    (is (equal '(595 345 90 30) (rect-of s)))
+    (forget-surface "r-loose")))
+
+(test a-rect-is-worked-out-against-the-output-it-is-on
+  (let ((s (create-surface "r-second" (lambda () (label "x")) :top 8 :left 8)))
+    (setf (value (size s)) (list :width 100 :height 20))
+    (is (equal '(1288 8 100 20) (rect-of s '(1280 0 1280 720))))
+    (forget-surface "r-second")))
+
+(test a-surface-says-which-output-it-is-on
+  (let ((s (create-surface "r-named" (lambda () (label "x"))
+                           :top 0 :left 0 :output "HEADLESS-2")))
+    (is (equal "HEADLESS-2" (ui:anchor-output (value (where s)))))
+    (forget-surface "r-named")))
+
 (test what-asks-before-it-does-it-puts-a-surface-up-and-runs-on-yes
   (let* ((did nil)
          (w (button :on-click (lambda () (setf did t)) :confirm "Really?"
@@ -217,10 +278,58 @@
       (is (not (null s)))
       (is (visiblep s))
       (is (null did))
-      ;; the tree it builds carries the question
-      (let ((asked (value (tree s))))
-        (is (search "Really?" (text (first (parts asked))))))
+
+      (let ((tree (value (tree s))))
+        (is (search "Really?" (text (first (parts tree))))))
       (funcall (on-click (second (parts (second (parts (value (tree s))))))))
       (is (eq t did))
       (is (null (visiblep s))))
     (forget-surface "confirm")))
+
+
+(test a-shadow-is-every-layer-it-names
+  (let ((layers (funcall (cdr (assoc :box-shadow ui::*properties*))
+                         (list :box-shadow "0 0 2px 1px #14243a66, 0 3px 7px #10223a4d, 0 18px 36px #10223a5c"))))
+    (is (= 3 (length layers)))
+    (is (equal '(0 0 2 1) (list (getf (first layers) :x) (getf (first layers) :y)
+                                (getf (first layers) :blur) (getf (first layers) :spread))))
+    (is (< (abs (- (fourth (getf (first layers) :color)) (/ #x66 255.0))) 0.001))
+    (is (= 18 (getf (third layers) :y)))))
+
+(test a-gradient-runs-down-unless-told-across
+  (flet ((parse (v) (funcall (cdr (assoc :background-image ui::*properties*))
+                             (list :background-image v))))
+    (let ((down (parse "linear-gradient(#dedede, #c4c4c4)"))
+          (across (parse "linear-gradient(to right, #dedede, #c4c4c4, #000000)")))
+      (is (null (getf down :across)))
+      (is (= 2 (length (getf down :stops))))
+      (is (getf across :across))
+      (is (= 3 (length (getf across :stops)))))))
+
+(test corners-can-differ-and-an-edge-can-have-its-own-line
+  (let ((radius (cdr (assoc :border-radius ui::*properties*)))
+        (bottom (cdr (assoc :border-bottom ui::*properties*))))
+    (is (equal '(7 7 0 0) (funcall radius (list :border-radius "7px 7px 0 0"))))
+    (is (= 7 (funcall radius (list :border-radius "7px"))))
+    (is (= 1 (first (funcall bottom (list :border-bottom "1px solid #ababab")))))))
+
+(test the-pointer-over-a-widget-is-what-hover-dresses
+  (style ".lit" :color "#101010")
+  (style ".lit:hover" :color "#202020")
+  (let* ((a (label "aa" :class "lit"))
+         (b (label "bb" :class "lit"))
+         (r (row :spacing 0 a b)))
+    (after-laying (r)
+      (is (member b (ui:hover r 0 3)))
+      (is (not (member a (ui:hovering r 0 3))))
+      (restyle r)
+      (is (equal '(#x20 #x20 #x20) (getf (style-of b) :color)))
+      (is (equal '(#x10 #x10 #x10) (getf (style-of a) :color)))
+      (ui:hover r nil nil)
+      (restyle r)
+      (is (equal '(#x10 #x10 #x10) (getf (style-of b) :color))))))
+
+(test a-rule-names-the-cursor-the-css-way
+  (let ((cursor (cdr (assoc :cursor ui::*properties*))))
+    (is (eq :nwse-resize (funcall cursor (list :cursor "nwse-resize"))))
+    (is (null (funcall cursor (list :cursor ""))))))

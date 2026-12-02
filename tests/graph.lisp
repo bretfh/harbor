@@ -1,4 +1,4 @@
-(in-package #:sill/test)
+(in-package #:harbor/test)
 
 (def-suite graph :in all)
 (in-suite graph)
@@ -66,20 +66,27 @@
     (is (eq :fine (value d)))))
 
 (test a-watcher-hears-what-it-watches
-  (let* ((said nil)
+  (let* ((heard nil)
          (v (make-cell 1))
          (d (make-derived (lambda () (* 2 (value v)))))
-         (w (watch d (lambda (of now) (declare (ignore of)) (push now said)))))
+         (w (watch d (lambda (of now) (declare (ignore of)) (push now heard)))))
     (setf (value v) 2)
-    (loop :repeat 200 :until said :do (sleep 0.01))
-    (is (equal '(4) said))
+    (loop :repeat 200 :until heard :do (sleep 0.01))
+    (is (equal '(4) heard))
     (setf (value v) 2)
     (sleep 0.1)
-    (is (equal '(4) said))
+    (is (equal '(4) heard))
     (unwatch w)
     (setf (value v) 3)
     (sleep 0.1)
-    (is (equal '(4) said))))
+    (is (equal '(4) heard))))
+
+(test a-tick-fires-at-the-rate-it-was-given
+  (let ((ran 0))
+    (let ((it (repeat 1/50 (lambda () (incf ran)))))
+      (sleep 1)
+      (cancel it))
+    (is (> ran 20))))
 
 (test a-name-reaches-the-place-it-was-given-to
   (let ((c (make-cell 7)))
@@ -89,18 +96,16 @@
     (setf (value 'a-test-place) 8)
     (is (= 8 (value c)))))
 
-;; a form is evaluated where it was written, not where it was pressed, so it
-;; sees no lexical variable of the binding form's; a closure is what does.
-(defvar *said* nil)
+(defvar *did* nil)
 
 (test a-press-takes-a-function-a-form-or-a-place
   (let ((c (make-cell nil)))
-    (setf *said* nil)
+    (setf *did* nil)
     (name-place 'a-test-flag c)
-    (funcall (g:as-handler (lambda () (push :function *said*))))
-    (funcall (g:as-handler '(push :form sill/test::*said*)))
+    (funcall (g:as-handler (lambda () (push :function *did*))))
+    (funcall (g:as-handler '(push :form harbor/test::*did*)))
     (funcall (g:as-handler 'a-test-flag))
-    (is (equal '(:form :function) *said*))
+    (is (equal '(:form :function) *did*))
     (is (eq t (value c)))))
 
 (test a-write-that-reaches-no-place-says-so

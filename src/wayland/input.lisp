@@ -1,4 +1,4 @@
-(in-package #:sill/wayland)
+(in-package #:harbor/wayland)
 
 (defparameter +modifiers+
   '("Shift_L" "Shift_R" "Control_L" "Control_R" "Alt_L" "Alt_R"
@@ -17,7 +17,7 @@
   (delay 400))
 
 (defstruct (pointer (:constructor make-pointer))
-  (at-x 0) (at-y 0) (serial 0) focus drag)
+  (at-x 0) (at-y 0) (serial 0) focus drag shape pressed armed)
 
 (defun now-ms ()
   (values (floor (* 1000 (get-internal-real-time))
@@ -83,13 +83,13 @@
 
 (defun pressed (k code)
   (when (keys-state k)
-    (multiple-value-bind (said name) (chord k (+ 8 code))
+    (multiple-value-bind (chord name) (chord k (+ 8 code))
       (cond ((modifierp name) (forget-held k) nil)
             (t (setf (keys-held-code k) code
-                     (keys-held k) said
+                     (keys-held k) chord
                      (keys-since k) (now-ms)
                      (keys-repeated k) 0)
-               said)))))
+               chord)))))
 
 (defun released (k code)
   (when (eql code (keys-held-code k)) (forget-held k))

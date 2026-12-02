@@ -1,4 +1,4 @@
-(in-package #:sill/ui)
+(in-package #:harbor/ui)
 
 (declaim (ftype function rules))
 
@@ -27,21 +27,16 @@
                  :pseudo pseudo)))
         (t nil)))
 
-;; sill draws widgets, not elements, so what a rule can name is a class, a
-;; chain of them, or *. A word with no dot in it names nothing and is a typo
-;; -- it used to compile to no rule at all and say nothing about it.
 (defun segments (s)
   (let ((segments (mapcar #'%segment (%words s))))
     (when (member nil segments)
-      (error "~s is not a selector sill can match: a class starts with a dot." s))
+      (error "~s is not a selector harbor can match: a class starts with a dot." s))
     segments))
 
 (defun %group (text)
   (mapcar (lambda (g) (segments (string-trim " " g)))
           (uiop:split-string text :separator '(#\,))))
 
-;; read where the rule is written, not where the sheet is worked out: a rule
-;; that threw inside the sheet would take every other rule down with it.
 (defun %readable (text) (%group text) text)
 
 (defun specificity (segments)
@@ -60,11 +55,21 @@
         :append (loop :for segments :in (%group text)
                       :collect (list segments props (specificity segments) at))))
 
-(defun %fits (segment classes hover)
-  (let ((pseudo (getf segment :pseudo)))
-    (and (or (null pseudo) (and (string= pseudo "hover") hover))
-         (or (getf segment :any)
-             (subsetp (getf segment :classes) classes :test #'string=)))))
+(defun %states (entry)
+  (loop :for tail :on entry
+        :while (keywordp (car tail))
+        :collect (car tail) :into states
+        :finally (return (values states tail))))
+
+(defun %fits (segment entry hover)
+  (multiple-value-bind (states classes) (%states entry)
+    (let ((hover (or hover (member :hover states)))
+          (pseudo (getf segment :pseudo)))
+      (and (or (null pseudo)
+               (and (string= pseudo "hover") hover)
+               (and (string= pseudo "active") (member :active states)))
+           (or (getf segment :any)
+               (subsetp (getf segment :classes) classes :test #'string=))))))
 
 (defun %above (segments chain)
   (if (null segments)
@@ -131,10 +136,37 @@
   (cond ((or (null s) (equal s "transparent") (equal s "none")) nil)
         ((and (stringp s) (plusp (length s)) (char= (char s 0) #\#))
          (let ((rgb (unhex s)))
-           (when rgb (append rgb (list 1.0)))))
+           (when rgb
+             (append rgb
+                     (list (if (>= (length s) 9)
+                               (/ (parse-integer s :start 7 :end 9 :radix 16)
+                                  255.0)
+                               1.0))))))
         ((and (stringp s) (eql 0 (search "rgba(" s))) (%rgba s 4))
         ((and (stringp s) (eql 0 (search "rgb(" s)))  (%rgba s 3))
         (t nil)))
+
+(defun %layers (s)
+  (let ((depth 0) (start 0) (out nil))
+    (loop :for i :from 0 :below (length s)
+          :for c := (char s i)
+          :do (case c
+                (#\( (incf depth))
+                (#\) (decf depth))
+                (#\, (when (zerop depth)
+                       (push (string-trim " " (subseq s start i)) out)
+                       (setf start (1+ i))))))
+    (push (string-trim " " (subseq s start)) out)
+    (remove "" (nreverse out) :test #'string=)))
+
+(defun %signed-lengths (s)
+  (loop :for tok :in (%words s)
+        :for n := (let ((at (if (and (plusp (length tok)) (char= (char tok 0) #\-)) 1 0)))
+                    (and (< at (length tok))
+                         (digit-char-p (char tok at))
+                         (not (find #\% tok))
+                         (parse-integer tok :junk-allowed t)))
+        :when n :collect n))
 
 (defun %box (v)
   (let ((l (%lengths v)))
@@ -149,6 +181,14 @@
 (property :color (lambda (p) (let ((c (%color (getf p :color))))
                                (and c (subseq c 0 3)))))
 (property :font-weight (lambda (p) (equal (getf p :font-weight) "bold")))
+
+(defun %family (v)
+  (when (stringp v)
+    (let ((first (string-trim " " (first (uiop:split-string v :separator '(#\,))))))
+      (when (plusp (length first))
+        (string-trim "\"'" first)))))
+
+(property :font-family (lambda (p) (%family (getf p :font-family))))
 (property :font-size (lambda (p) (first (%lengths (getf p :font-size)))))
 (property :min-width (lambda (p) (first (%lengths (getf p :min-width)))))
 (property :min-height (lambda (p) (first (%lengths (getf p :min-height)))))
@@ -159,7 +199,11 @@
               (cond ((null v) nil)
                     ((realp v) (round v))
                     ((and (stringp v) (search "100%" v)) :round)
-                    (t (first (%lengths v)))))))
+                    (t (let ((corners (%box v)))
+                         (cond ((null corners) nil)
+                               ((every (lambda (r) (= r (first corners))) corners)
+                                (first corners))
+                               (t corners))))))))
 
 (property :padding
           (lambda (p)
@@ -188,19 +232,31 @@
               (when (and v (search "linear-gradient" v))
                 (let* ((open (position #\( v))
                        (close (position #\) v :from-end t))
-                       (stops (loop :for part :in (uiop:split-string
-                                                   (subseq v (1+ open) close)
-                                                   :separator '(#\,))
-                                    :for c := (%color (string-trim " " part))
-                                    :when c :collect (subseq c 0 3))))
-                  (when (>= (length stops) 2) (subseq stops 0 2)))))))
+                       (parts (%layers (subseq v (1+ open) close)))
+                       (across (member (first parts) '("to right" "90deg")
+                                       :test #'string=))
+                       (stops (loop :for part :in parts
+                                    :for c := (%color part)
+                                    :when c :collect c)))
+                  (when (>= (length stops) 2)
+                    (list :across (and across t) :stops stops)))))))
+
+(defun %stroke (v)
+  (when (and (stringp v) (search "solid" v))
+    (let ((c (%color (car (last (%words v))))))
+      (and c (list (or (first (%lengths v)) 1) c)))))
 
 (property :border
           (lambda (p)
-            (when (equal (getf p :border-style) "solid")
-              (let ((c (%color (getf p :border-color))))
-                (list (or (first (%lengths (getf p :border-width))) 1)
-                      (and c (subseq c 0 3)))))))
+            (or (%stroke (getf p :border))
+                (when (equal (getf p :border-style) "solid")
+                  (let ((c (%color (getf p :border-color))))
+                    (list (or (first (%lengths (getf p :border-width))) 1)
+                          (and c (subseq c 0 3))))))))
+
+(dolist (edge '(:border-top :border-right :border-bottom :border-left))
+  (let ((edge edge))
+    (property edge (lambda (p) (%stroke (getf p edge))))))
 
 (property :box-shadow-inset
           (lambda (p)
@@ -214,10 +270,14 @@
           (lambda (p)
             (let ((v (getf p :box-shadow)))
               (when (and v (not (search "inset" v)) (search "px" v))
-                (let ((l (%lengths v))
-                      (c (%color (car (last (%words v))))))
-                  (when (and (>= (length l) 3) c)
-                    (list (first l) (second l) (third l) c)))))))
+                (loop :for layer :in (%layers v)
+                      :for l := (%signed-lengths layer)
+                      :for c := (%color (car (last (%words layer))))
+                      :when (and (>= (length l) 2) c)
+                        :collect (list :x (first l) :y (second l)
+                                       :blur (or (third l) 0)
+                                       :spread (or (fourth l) 0)
+                                       :color c))))))
 
 (property :opacity
           (lambda (p)
@@ -231,10 +291,34 @@
                                     (read-from-string v))))))))
               (when (realp n) (float (max 0 (min 1 n)) 1.0)))))
 
+(property :text-align
+          (lambda (p)
+            (let ((v (getf p :text-align)))
+              (cond ((member v '("left" "start") :test #'equal) :start)
+                    ((member v '("right" "end") :test #'equal) :end)
+                    ((equal v "justify") :stretch)
+                    (t nil)))))
+
+(property :thumb-size (lambda (p) (first (%lengths (getf p :thumb-size)))))
+(property :thumb-color (lambda (p) (%color (getf p :thumb-color))))
+(property :thumb-edge (lambda (p) (%color (getf p :thumb-edge))))
+(property :track-size (lambda (p) (first (%lengths (getf p :track-size)))))
+
+(property :cursor
+          (lambda (p)
+            (let ((v (getf p :cursor)))
+              (and (stringp v) (plusp (length v))
+                   (intern (string-upcase v) :keyword)))))
+
+(property :object-fit
+          (lambda (p)
+            (let ((v (getf p :object-fit)))
+              (cond ((equal v "cover") :cover)
+                    ((equal v "contain") :contain)
+                    (t nil)))))
+
 (defvar *rules* (g:make-cell nil))
 
-;; a theme a config wrote may name only the roles it uses, and the built-in
-;; cascade is not allowed to be the thing that breaks it.
 (defun %tone (role else)
   (or (%role (theme-palette (themed (active))) role) else))
 
@@ -258,12 +342,9 @@
   (put-rules (list (list selector properties)))
   (selector selector))
 
-;; ten rules that each say :hover is ten times the same word; this says it once.
 (defun hovered (&rest selectors)
   (format nil "~{~a:hover~^, ~}" selectors))
 
-;; source order breaks ties, so a rule written again drops the earlier one and
-;; goes last -- the same thing a second declaration means in css.
 (defun put-rules (pairs)
   (let* ((had (value *rules*))
          (now (loop :for (sel props) :in pairs
@@ -280,7 +361,7 @@
    (list ".window" (list :font-family (mono)
                          :font-size (format nil "~apx" (metric :font-px 15))
                          :color (%tone :fg "#ffffff")))
-   ;; a widget carries :confirm, so the toolkit ships the look of what asks.
+
    (list ".confirm" (list :background-color (%tone :bg "#000000")
                           :color (%tone :fg "#ffffff")
                           :border-width "1px" :border-style "solid"
@@ -298,8 +379,26 @@
                              :border-radius (radius)
                              :padding "8px 18px" :min-width "80px"))))
 
+(defvar *sheets* (g:make-cell nil))
+
+(defun put-sheet (name builds)
+  (setf (value *sheets*)
+        (append (remove name (value *sheets*) :key #'first)
+                (list (cons name builds))))
+  name)
+
+(defmacro defstyles (name () &body rules)
+  `(put-sheet ',name (lambda () (list ,@(loop :for (selector . properties) :in rules
+                                               :collect `(list ,selector (list ,@properties)))))))
+
+(defun %sheeted ()
+  (loop :for (nil . builds) :in (value *sheets*)
+        :append (loop :for (sel props) :in (handler-case (funcall builds)
+                                             (error (c) (g:note "styles: ~a" c) nil))
+                      :collect (list (%readable (selector sel)) props))))
+
 (defvar *sheet*
-  (g:make-derived (lambda () (%compiled (append (built-in) (styles))))))
+  (g:make-derived (lambda () (%compiled (append (built-in) (%sheeted) (styles))))))
 
 (defun rules () (value *sheet*))
 

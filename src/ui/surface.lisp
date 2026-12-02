@@ -1,16 +1,11 @@
-(in-package #:sill/ui)
+(in-package #:harbor/ui)
 
 (defvar *surfaces* nil)
 
-;;; Where a surface goes is four numbers and two sizes, said the way css says
-;;; them: an edge that is given is an edge it is anchored to, and what is given
-;;; there is how far off that edge it sits. A size that is not given is the
-;;; span when both of that axis's edges are anchored, and what the widgets
-;;; measured otherwise.
-
-(defstruct (anchor (:constructor %anchor (edges width height reserve margin keyboard))
+(defstruct (anchor (:constructor %anchor (edges width height reserve margin
+                                          keyboard output layer))
                    (:copier nil))
-  edges width height reserve margin keyboard)
+  edges width height reserve margin keyboard output layer)
 
 (defmethod print-object ((a anchor) stream)
   (print-unreadable-object (a stream :type t)
@@ -30,6 +25,11 @@
    (height  :initarg :height  :accessor height  :initform nil)
    (reserve :initarg :reserve :accessor reserve :initform nil)
    (keyboard :initarg :keyboard :reader keyboardp :initform nil)
+   (layer   :initarg :layer   :reader layer-of :initform nil)
+   (passive :initarg :passive :reader passivep :initform nil)
+   (lock    :initarg :lock    :reader lockp    :initform nil)
+   (app-id  :initarg :app-id  :reader app-id   :initform nil)
+   (output  :initarg :output  :accessor output-of :initform nil)
    (shown   :reader shown)
    (size    :reader size)
    (tree    :reader tree)
@@ -39,22 +39,43 @@
   (print-unreadable-object (s stream :type t)
     (format stream "~a~:[~; shown~]" (name s) (value (shown s)))))
 
-(defun %anchor-of (s said)
+(defun %anchor-of (s size)
   (let* ((l (left s)) (r (right s)) (u (top s)) (b (bottom s))
          (edges (append (when u '(:top)) (when l '(:left))
                         (when b '(:bottom)) (when r '(:right))))
          (across (and l r)) (down (and u b))
-         (w (or (width s) (if across 0 (or (getf said :width) 0))))
-         (h (or (height s) (if down 0 (or (getf said :height) 0))))
-         (asked (reserve s)))
+         (w (or (width s) (if across 0 (or (getf size :width) 0))))
+         (h (or (height s) (if down 0 (or (getf size :height) 0))))
+         (reserve (reserve s)))
     (%anchor edges w h
-             (cond ((null asked) 0)
-                   ((eq asked t) (cond ((and down (not across)) w)
-                                       ((and across (not down)) h)
-                                       (t 0)))
-                   (t asked))
+             (cond ((null reserve) 0)
+                   ((eq reserve t) (cond ((and down (not across)) w)
+                                         ((and across (not down)) h)
+                                         (t 0)))
+                   (t reserve))
              (list (or u 0) (or r 0) (or b 0) (or l 0))
-             (keyboardp s))))
+             (keyboardp s)
+             (output-of s)
+             (or (layer-of s) (and (= 4 (length edges)) :background)))))
+
+(defun %along (near far size off-near off-far room start)
+  (cond ((and near far) (values (+ start off-near)
+                                (max 0 (- room off-near off-far))))
+        (near (values (+ start off-near) size))
+        (far  (values (+ start (- room off-far size)) size))
+        (t    (values (+ start (floor (- room size) 2)) size))))
+
+(defun anchor-rect (a rect)
+  (destructuring-bind (ox oy ow oh) rect
+    (destructuring-bind (top right bottom left) (anchor-margin a)
+      (let ((edges (anchor-edges a)))
+        (multiple-value-bind (x width)
+            (%along (member :left edges) (member :right edges)
+                    (anchor-width a) left right ow ox)
+          (multiple-value-bind (y height)
+              (%along (member :top edges) (member :bottom edges)
+                      (anchor-height a) top bottom oh oy)
+            (values x y width height)))))))
 
 (defmethod initialize-instance :after ((s surface) &key (visible nil))
   (setf (slot-value s 'shown) (g:make-cell (and visible t)))
@@ -97,8 +118,6 @@
   `(create-surface ,(string-downcase (string name)) (lambda () ,@body)
                    :windowp t :visible t ,@options))
 
-;;; Whether it is up
-
 (defun %surface (it)
   (or (if (typep it 'surface) it (surface it))
       (error "there is no surface called ~s" it)))
@@ -123,13 +142,11 @@
     (let ((p (place it)))
       (if p (setf (value p) (not (value p))) (toggle (%surface it))))))
 
-;;; What asks before it does it
-
-(defvar *asking* (g:make-cell nil))
+(defvar *question* (g:make-cell nil))
 
 (defun %answer (yes)
-  (let ((had (value *asking*)))
-    (setf (value *asking*) nil)
+  (let ((had (value *question*)))
+    (setf (value *question*) nil)
     (let ((s (surface "confirm")))
       (when s (setf (visiblep s) nil)))
     (when (and yes had)
@@ -138,7 +155,7 @@
     t))
 
 (defun %confirm-tree ()
-  (let ((had (value *asking*)))
+  (let ((had (value *question*)))
     (column :class "confirm" :align :stretch :spacing 12
       (label (if had (car had) "") :class "confirm-question")
       (row :align :center :spacing 10
@@ -150,6 +167,17 @@
 (defmethod confirm (question thunk)
   (let ((s (or (surface "confirm")
                (create-surface "confirm" #'%confirm-tree :top 8 :right 8))))
-    (setf (value *asking*) (cons (princ-to-string question) thunk))
+    (setf (value *question*) (cons (princ-to-string question) thunk))
     (setf (visiblep s) t)
     s))
+
+(defvar *surface-up-hook* nil)
+
+(defun surface-up (name)
+  (dolist (does *surface-up-hook*)
+    (handler-case (funcall does name)
+      (error (c) (g:note "~a: ~a" name c)))))
+
+(defvar *keyboard-surface* (g:name-place 'keyboard-surface (g:make-cell nil)))
+
+(defun keyboard-surface () (value *keyboard-surface*))

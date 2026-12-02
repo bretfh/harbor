@@ -1,4 +1,4 @@
-(in-package #:sill/graph)
+(in-package #:harbor/graph)
 
 (defvar *watchers* nil)
 
@@ -14,8 +14,6 @@
    (tick    :initform nil :accessor tick-of)
    (stopped :initform nil :accessor stopped)))
 
-;; a watcher that breaks is reported by whatever it was called, so it has to
-;; print as that name and not as an address.
 (defmethod print-object ((w watcher) stream)
   (print-unreadable-object (w stream :type t)
     (format stream "~a~:[~; stopped~]" (or (name w) "?") (stopped w))))

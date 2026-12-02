@@ -1,19 +1,26 @@
-(defpackage #:sill/wayland
-  (:use #:cl #:wayflan-client #:wayflan-client.xdg-shell #:sill/wayland/protocol)
-  (:local-nicknames (#:ui #:sill/ui) (#:g #:sill/graph) (#:paint #:sill/paint)
+(defpackage #:harbor/wayland
+  (:use #:cl #:wayflan-client #:wayflan-client.xdg-shell #:harbor/wayland/protocol)
+  (:local-nicknames (#:ui #:harbor/ui) (#:g #:harbor/graph) (#:paint #:harbor/paint)
                     (#:wayflan #:xyz.shunter.wayflan.wire) (#:shm #:posix-shm))
   (:export
-   #:screen #:open-screen #:close-screen #:availablep #:screens
+   #:screen #:open-screen #:close-screen #:beat #:availablep #:screens
    #:display #:shell #:pump #:wm #:keys #:pointer #:of
-   #:on-work #:on-wayland #:on-manage #:on-render #:on-grab
+   #:on-work #:on-wayland #:on-manage #:on-render #:on-grab #:on-place #:on-pointer-over
+   #:re-place
    #:on-pointer #:on-keyboard #:on-key #:on-chord
-   #:pane #:panes #:grabs #:grabbing-pane #:proxy #:chrome #:open-pane #:close-pane #:chromep #:render #:name
-   #:dirty #:tree #:width #:height))
-(in-package #:sill/wayland)
+   #:pane #:panes #:grabs #:grabbing-pane #:pane-by-proxy #:proxy #:chrome
+   #:open-pane #:close-pane #:open-decoration #:move-decoration #:decorationp #:chromep #:render #:place #:name
+   #:where #:rect #:output #:outputs-of #:dirty #:tree #:width #:height
+   #:outputs #:output-by-global #:output-named #:output-name #:output-scale
+   #:output-holding #:scale #:shm
+   #:*lock-hook* #:idle-after #:forget-idle #:lockedp))
+(in-package #:harbor/wayland)
 
 (defconstant +af-unix+ 1)
 (defconstant +sock-stream+ 1)
 (defconstant +pollin+ 1)
+(defconstant +pollerr+ 8)
+(defconstant +pollhup+ 16)
 
 (cffi:defcstruct pollfd
   (fd :int)
@@ -62,6 +69,11 @@
       (let ((ready (cffi:foreign-funcall "poll"
                                          :pointer fds :unsigned-long 2
                                          :int timeout :int)))
+        (when (and (plusp ready)
+                   (plusp (logand (logior +pollerr+ +pollhup+)
+                                  (cffi:foreign-slot-value connection '(:struct pollfd)
+                                                           'revents))))
+          (error 'wl-socket-error :summary "the compositor hung up"))
         (and (plusp ready)
              (plusp (logand +pollin+
                             (cffi:foreign-slot-value queue '(:struct pollfd)
@@ -101,7 +113,7 @@
 
 (defun drain (p)
   (dolist (thunk (nreverse (g:emptied (pump-queue p))))
-    (handler-case (funcall thunk) (error (c) (g:note "~a" c)))))
+    (g:noting "the screen queue" (funcall thunk))))
 
 (defun drain-wake (p)
   (cffi:with-foreign-object (buffer :unsigned-char 256)

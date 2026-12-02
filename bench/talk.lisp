@@ -1,11 +1,3 @@
-;;; Talk to a running sill the way an editor does: one slynk rex, one answer.
-;;;
-;;;   make talk FORM='(refresh)'
-;;;
-;;; The wire is six hex digits of length and then the form, both ways. Nothing
-;;; here reads what comes back: a reply names symbols in packages this image
-;;; does not have, and it is the text of the answer we are after anyway.
-
 (require :sb-bsd-sockets)
 (require :uiop)
 
@@ -35,8 +27,6 @@
               (write-char c out))
     (write-char #\" out)))
 
-;; what slynk answered with, out of the reply it came wrapped in: a printed
-;; string if it printed one, else everything up to the id at the end.
 (defun %answer (rest)
   (if (and (plusp (length rest)) (char= #\" (char rest 0)))
       (with-output-to-string (out)
@@ -51,17 +41,17 @@
 
 (let* ((port (parse-integer (or (uiop:getenv "PORT") "4005")))
        (form (or (uiop:getenv "FORM") "(+ 1 2)"))
-       (in (or (uiop:getenv "IN") "SILL/USER"))
+       (in (or (uiop:getenv "IN") "HARBOR/USER"))
        (stream (connect port)))
   (%send stream (format nil "(:emacs-rex (slynk:interactive-eval ~a) ~a t 1)"
                       (quoted form) (quoted in)))
-  (loop :for said := (%read stream)
-        :while said
-        :do (let ((ok (search "(:return (:ok " said))
-                  (no (search "(:return (:abort" said)))
-             (cond (ok (format t "~&~a~%" (%answer (subseq said (+ ok 14))))
+  (loop :for reply := (%read stream)
+        :while reply
+        :do (let ((ok (search "(:return (:ok " reply))
+                  (no (search "(:return (:abort" reply)))
+             (cond (ok (format t "~&~a~%" (%answer (subseq reply (+ ok 14))))
                        (finish-output)
                        (sb-ext:exit :code 0))
-                   (no (format t "~&~a~%" said)
+                   (no (format t "~&~a~%" reply)
                        (finish-output)
                        (sb-ext:exit :code 1))))))

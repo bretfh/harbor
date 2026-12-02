@@ -1,4 +1,4 @@
-(in-package #:sill/dev)
+(in-package #:harbor/dev)
 
 (defvar *sampled* nil)
 (defvar *busy* nil)
@@ -29,7 +29,7 @@
   (let ((now (get-internal-real-time))
         (had *busy*))
     (cond ((and had (< (- now (cdr had)) internal-time-units-per-second)) (car had))
-          (t (let ((said (%busy))) (setf *busy* (cons said now)) said)))))
+          (t (let ((busy (%busy))) (setf *busy* (cons busy now)) busy)))))
 
 (defun %ram ()
   (let ((total 0) (free 0))
@@ -49,8 +49,8 @@
           (when raw (return (round raw 1000))))))))
 
 (defun %disk ()
-  (let* ((said (sh:sh "df -P / | tail -1"))
-         (pct (find-if (lambda (word) (find #\% word)) (sh:words said))))
+  (let* ((text (sh:sh "df -P / | tail -1"))
+         (pct (find-if (lambda (word) (find #\% word)) (sh:words text))))
     (or (and pct (sh:number-in pct)) 0)))
 
 (defun %uptime ()

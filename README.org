@@ -1,9 +1,18 @@
-#+TITLE: sill
+#+TITLE: harbor
 
-A window manager and the widgets on it, in Common Lisp. Sill manages windows
-through river's window management protocol and draws bars, panels and overlays
-as layer-shell surfaces on the same wayland connection. One process, one
-connection, one event loop. It is what I use instead of eww.
+A desktop, and the window manager and widgets it is made of, in Common Lisp.
+Harbor manages windows through river's window management protocol and draws its
+own menu bar, Dock, title bars and overlays as the manager's shell surfaces and
+decorations on the same wayland connection; under a compositor it does not
+manage -- sway, niri -- the same surfaces are layer-shell surfaces and harbor is
+only the widgets. One process, one connection, one event loop.
+
+The window manager is generic. The desktop it ships, the Harbor desk under
+=desk/=, is a config like any other: a menu bar with the system, app and Window
+menus and the network, battery and clock status; a Dock of pinned and running
+apps where minimized windows sit as pictures of themselves; server-drawn title
+bars with the three lights; windows that fly to the Dock and back. It is what
+loads when there is no config.
 
 * The shape of it
 
@@ -14,7 +23,7 @@ it is worked out again, and only if the answer came back different does anything
 further hear about it:
 
 #+begin_src lisp
-  (defdevice clock :describes "the time, a reading each" :refreshes 1)
+  (defdevice clock :describes "the time, a reading each" :every 1)
 
   (label (clock-hour))    ; a second that moves leaves an hour alone
 #+end_src
@@ -86,39 +95,117 @@ place means -- =:on-click= takes the same three:
 #+end_src
 
 The window verbs are =window-focus=, =window-close=, =window-next=,
-=window-previous=, =window-hide=, =window-show= and =end-session=; =windows=,
-=outputs= and =current-window= are what a widget reads. =global-unset-key= and
-=undefine-key= take a chord back.
+=window-previous=, =window-hide=, =window-show= and =end-session=, and each
+takes a window. =windows=, =outputs= and =current-window= are what a widget
+reads; a window answers =window-id=, =window-title=, =window-app-id=,
+=window-output=, =window-width=, =window-height=, =window-size-hints=,
+=window-parent=, =window-hidden-p=, =window-floating-p= and
+=window-fullscreen-p=, and an output answers =output-name=,
+=output-x=, =output-y=, =output-width=, =output-height=, =output-area=,
+=output-windows= and =output-layout=. =global-unset-key= and =undefine-key=
+take a chord back.
 
-A layout of your own is a class and one =arrange= method, handed the window ids
-and an =area= with =x=, =y=, =width= and =height=, answering a =placed= per
-window it shows:
+A layout of your own is a class and one =arrange= method, handed the windows on
+one output and the =area= left over, answering a =placed= per window it shows.
+The windows are the windows, so a layout reads a title or an app id or a size
+hint without going anywhere else:
 
 #+begin_src lisp
   (defclass halves (layout) ())
 
-  (defmethod arrange ((l halves) ids (a area))
-    (loop :for id :in ids
-          :collect (placed id :x (x a) :y (y a)
-                              :width (round (width a) 2) :height (height a))))
+  (defmethod arrange ((l halves) windows (a area))
+    (loop :for w :in windows
+          :collect (placed w :x (area-x a) :y (area-y a)
+                             :width (round (area-width a) 2)
+                             :height (area-height a))))
+
+  (setf (output-layout (second (outputs))) (make-instance 'halves))
 #+end_src
+
+=(setf (layout) ...)= sets the layout every output falls back to;
+=(setf (output-layout out) ...)= gives one output its own.
+
+A window that places itself is not the layout's business: =window-float=,
+=window-unfloat=, =window-fullscreen= and =window-unfullscreen= say so, a
+floating window sits where =window-x= and =window-y= put it, and a fullscreen
+one is the compositor's to place. A rule is a hook:
+
+#+begin_src lisp
+  (add-hook *new-window-hook*
+            (lambda (w) (when (string= (window-app-id w) "pavucontrol")
+                          (window-float w))))
+
+  (add-hook *place-window-hook*
+            (lambda (w) (when (window-parent w)
+                          (placed w :x 400 :y 200 :width 600 :height 400))))
+
+  (setf *mouse-focus-policy* :sloppy)   ; :click, :sloppy or :ignore
+#+end_src
+
+Borders are the compositor's to draw and harbor's to ask for:
+=*window-border-width*= (0 is none), =*window-border-color*=,
+=*focused-border-color*=, and =*window-decoration*= -- =:server= tells a client
+to stop drawing its own titlebar, =:client= tells it to draw one, =:hint=
+follows what it asked for, and nil says nothing.
+
+A decoration is a surface river keeps glued to one window, above it or below
+it, and =defdecoration= is a surface per window: a builder handed the window,
+a =:when= that says which windows get one, and where it sits off the window's
+corner. =:insets= is what it takes from the window's room, =:passive= takes no
+input at all -- a shadow -- and =:ring= takes input only in a band that wide
+around the window, which is how resize edges work:
+
+#+begin_src lisp
+  (defdecoration title (w :side :above :when (decorated-p w)
+                          :y -26 :height 26 :insets (26 0 0 0))
+    (centerbox :class "title"
+      :start  (row (button :class "close" :on-click (lambda () (window-close w))))
+      :center (label (window-title w))))
+#+end_src
+
+Stacking is the manager's: =window-raise= puts one on top and focusing raises,
+and =stacking= is the order, bottom first. =window-minimize= takes a window off
+screen without closing it and =window-restore= puts it back; the hooks
+=*minimize-window-hook*= and =*restore-window-hook*= are where a desk animates
+that. =window-capture= hands a callback the window's pixels, from
+ext-image-copy-capture, and =snapshot= is the widget that draws them.
+=*area-hook*= takes room off an output for something that is not a reserved
+surface. =(setf *first-click-policy* :activate)= makes the first click into an
+inactive window only activate it, while scrolling still reaches it; =:pass=
+lets the click through.
+
+=popup= puts a menu up under what was clicked, and =apps= is the device that
+knows this machine's desktop entries and their icons.
+
+A layout that moves says so with =layout-now=: positions are worked out again
+in the render sequence, so nothing is resized and nothing is reconfigured.
+
+#+begin_src lisp
+  (repeat 1/30 (lambda () (incf (scrolled-to *scroll*) 8) (layout-now)))
+#+end_src
+
+=*new-window-hook*=, =*destroy-window-hook*=, =*focus-window-hook*=,
+=*place-window-hook*=, =*new-output-hook*= and =*destroy-output-hook*= are what
+there is; =add-hook= and =remove-hook= take a place and a function, and the one
+added last runs first. A =*place-window-hook*= that answers a =placed= has
+placed the window and the layout never sees it.
 
 * The machine
 
 =defdevice= says what a thing on this machine answers for; =defdriver= says one
 way of answering it here, and the first one whose programs this machine has is
-the one that answers. =:announces= is a line that keeps talking and moves the
-device on per line it says; =:refreshes= is how often to look otherwise, and
-=:else= is what a reading answers when the machine says nothing:
+the one that answers. =:tails= is a line that keeps talking and moves the device
+on per line it says; =:every= is how often to look otherwise, and =:else= is
+what a reading answers when the machine says nothing:
 
 #+begin_src lisp
-  (defdevice audio :announces '("pactl subscribe"))
+  (defdevice audio :tails '("pactl subscribe"))
 
   (defdriver audio (:needs "wpctl")
     (volume :reads  (%volume) :else 0
-            :writes (lambda (said)
+            :writes (lambda (value)
                       (argv "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@"
-                            (format nil "~d%" said)))))
+                            (format nil "~d%" value)))))
 #+end_src
 
 Every reading is a function with a setf, and the symbol naming it is the place a
@@ -126,7 +213,7 @@ widget binds to, both ways: =(audio-volume)= reads it, =(setf (audio-volume) 50)
 writes it, and =(slider 'audio-volume)= shows it and sets it. A write moves on
 the reading it wrote and nothing else, so setting the volume does not go and ask
 what the sinks are again. Shipped: audio, screen, power, net, media, clip, clock,
-sys and env; =(devices)= and =(readings "audio")= say what a running sill can
+sys and env; =(devices)= and =(readings "audio")= say what a running harbor can
 see.
 
 What a driver is written out of: =(sh "wpctl status")= asks the shell and the
@@ -166,18 +253,96 @@ one, =themes= lists them, =set-face= overrides one face, and =color=, =metric=,
 Styles resolve into a plist beside the pass, never into the widget: what a
 config authored is what it still says afterwards.
 
+* Apps
+
+An app is a window made of the kit's controls, and =defapp= is one: a name, a
+title and size, and a builder. The controls bind to places the way a slider
+does, so a checkbox is a place and what writes it:
+
+#+begin_src lisp
+  (defsetting larger-text nil)
+
+  (defapp settings (:title "Harbor Settings" :width 520 :height 640
+                    :icon "preferences-system")
+    (column :class "kit-content" :spacing 22 :align :stretch
+            (heading "Harbor Settings")
+            (section "Seeing" (checkbox "Larger text" 'larger-text))
+            (section "Clock" (segmented 'clock-24 '(("12-hour" nil) ("24-hour" t))))
+            (labelled "Wallpaper" (dropdown 'wallpaper '(("Asheville" "asheville"))))))
+
+  (open-app 'settings)
+#+end_src
+
+=command=, =checkbox=, =radios=, =segmented=, =field=, =dropdown=, =range= and
+=list-rows= are the controls; =toolbar=, =footer=, =sidebar=, =section=,
+=labelled=, =heading=, =caption=, =attention= and =success= are what they sit
+in. A command takes =:kind= =:primary=, =:destructive= or =:restart=, and
+=:disabled=. A choice is =(label value)=, or =(label value :disabled "why")=.
+
+The window keeps its own focus: Tab and Shift-Tab walk the controls, Space and
+Return act, arrows move within a group, a field edits like a line, and a
+dropdown opens in the window under its control. =ask= puts a sheet over one
+window, not the desktop -- the first command is the one Escape takes and the
+one focused first:
+
+#+begin_src lisp
+  (ask "Discard your changes?"
+       :commands (list (list "Cancel" nil)
+                       (list "Discard" (lambda () (discard)) :destructive)))
+#+end_src
+
+=defsetting= is a place that outlives the session, kept in
+=$XDG_STATE_HOME/harbor/settings.lisp=. The kit's own are =larger-text=,
+=more-contrast= and =reduced-motion=; its sheet is in force while the active
+theme is =:harbor= or =:harbor-contrast=, and =(harbor-theme)= is whichever of
+those the settings ask for. =defstyles= is a sheet worked out from the theme
+and the settings, so it follows them where a =style= keeps what it was given.
+
+* Locking
+
+=(lock)= locks the session through ext-session-lock: the =lock= surface, a
+surface with =:lock t=, goes up on the output and the compositor keeps
+everything else off the screen. While locked, keys go to =lock-line= and
+chords do nothing; Return asks PAM (the =harbor= service) and only a yes
+takes the surface down. =(lock-after seconds)= locks after that long idle,
+from ext-idle-notify. The desk's =Sleep= waits for the compositor to say the
+session is locked before it suspends.
+
+* Activity
+
+A long job writes what it is doing to =$XDG_STATE_HOME/harbor/activity/=,
+one plist per job:
+
+#+begin_src lisp
+  (:title "Updating home" :owner "update-home" :state :running
+   :stage "Building and switching the home generation" :pid 4242 :started 1794969939)
+#+end_src
+
+and rewrites it with =:state :done= or =:failed=, a =:detail= of what
+happened, a =:safe= saying what was left as it was, and =:ended=. The desk
+shows a ring in the menu bar while something runs and an amber dot while
+something needs a look; the ring opens a glance, and the Activity window keeps
+the history. A running job whose =:pid= is gone is shown as having stopped
+without saying how.
+
 * Making it yours
 
-=~/.config/sill/init.lisp= is read into =sill/user=, a package that uses =cl=
-and =sill= and nothing else -- no prefixes, no nicknames. With no config at all
-sill loads the desk it ships, which is itself a config file and uses nothing a
-config cannot:
+=~/.config/harbor/init.lisp=, or the file =HARBOR_CONFIG= names, is read into
+=harbor/user=, a package that uses =cl= and =harbor= and nothing else -- no
+prefixes, no nicknames. With no config at all harbor loads the desk it ships,
+which is itself config files and uses nothing a config cannot:
 
-- [[file:examples/desk.lisp][examples/desk.lisp]] is the default desktop: a bar
-  on one edge, a sound panel, a system panel, a window list, and the chords to
+- [[file:desk/][desk/]] is the Harbor desk: =theme=, =chrome= (title bars,
+  shadows, resize edges, placement), =bar=, =dock=, =motion= (the minimize
+  flight), =desktop= (the wallpaper), =settings= and =activity= (two apps),
+  =lock= and =keys=. =(load-desk)= loads it from a
+  config, which then changes what it likes; =harbor-file= finds the assets it
+  draws, in the checkout or in the store.
+- [[file:examples/desk.lisp][examples/desk.lisp]] is a tiling desktop: a bar on
+  one edge, a sound panel, a system panel, a window list, and the chords to
   reach them.
 - [[file:examples/init.lisp][examples/init.lisp]] is a config to copy: it starts
-  from the desk, adds a surface of its own, a layout of its own, and some chords.
+  from that, adds a surface of its own, a layout of its own, and some chords.
 
 * Talking to it while it runs
 
@@ -203,13 +368,21 @@ nothing else may touch one, and everything a surface is worked out from belongs
 to the work thread. A form typed at an editor is on neither, so:
 
 #+begin_src lisp
-  (on-wayland (sill/wayland:panes (current-screen)))
+  (on-wayland (harbor/wayland:panes (current-screen)))
   (on-work (value (tree (surface "bar"))))
 #+end_src
 
 Most of what you would type needs neither: binding a chord, writing a style,
 setting a value, redefining a builder. Those are all places, and what watches
 them does the rest.
+
+Nothing else waits on a machine that is not answering. A reading is worked out
+on a pool that grows while its workers are busy, so five programs that hang do
+not stop the sixth; what a chord or a click does runs there too, so a handler
+that waits does not hold the next keystroke; and every program harbor runs for a
+reading is given =*wait-seconds*= to answer before it is killed. =make slow= is
+that, measured: it hangs five readings and a chord on purpose and fails if
+anything waits behind them.
 
 : make talk FORM='(refresh)'   # the same, from a shell
 
@@ -220,12 +393,12 @@ them does the rest.
 the devices and their tethered children, then the work pool. =(leave)= does the
 same from inside.
 
-I develop sill on guix:
+I develop harbor on guix:
 
-: git clone https://github.com/bretfh/sill
-: cd sill
+: git clone https://github.com/bretfh/harbor
+: cd harbor
 : make bin
-: ./sill
+: ./harbor
 
 As river's session, which is what it is for:
 
@@ -233,30 +406,33 @@ As river's session, which is what it is for:
 
 * Hacking on it
 
-: make check      # load everything, warning free
+: make check      # recompile harbor's own systems, warning free
 : make test       # the suite
+: make slow       # what a machine that is not answering costs
 : make layers     # every system alone, in an image with nothing else in it
 : make shot       # every surface as a png, no display and no compositor
-: make screen     # a headless river, sill as its manager, and grim's picture
+: make desk       # the Harbor desk composited into one png, no display
+: make screen     # a headless river, harbor as its manager, and grim's picture
 : make repl
 
 =make shot= draws what a config says before you run it. =make screen= is the end
-to end one: it starts a headless river, sill binds its window management, two
-terminals get tiled beside the bar's reserved strip, and then a chord is pressed
-with wtype and a panel comes up.
+to end one: it starts a headless river, harbor binds its window management, two
+terminals get tiled beside the bar's reserved strip, a chord is pressed with
+wtype, and what it puts up is typed into -- and if the config left a slynk port
+open, the run asks the image what it read rather than leaving it to a squint.
 
 Both take a config, and =make screen= takes that config's own surface names --
 which one to ask for by writing where it is held, which chord to press and what
 that chord should put up:
 
-: make shot   CONFIG=~/dots/users/bfh/sill/init.lisp SHOT=/tmp/bfh/
-: make screen CONFIG=~/dots/users/bfh/sill/init.lisp PANEL=audio CHORD=w CHORD_SHOWS=ctl
-: make screen COMPOSITOR=sway    # someone else composites; sill is the widgets
+: make shot   CONFIG=~/dots/users/bfh/harbor/init.lisp SHOT=/tmp/bfh/
+: make screen CONFIG=~/dots/users/bfh/harbor/init.lisp PANEL=audio CHORD=w CHORD_SHOWS=ctl
+: make screen COMPOSITOR=sway    # someone else composites; harbor is the widgets
 
-=FRAME=/tmp/frame= writes what sill painted per surface beside what the screen
+=FRAME=/tmp/frame= writes what harbor painted per surface beside what the screen
 got, so a surface that came out the wrong size says so in its own bytes instead
 of being squinted at in a screenshot.
 
 The protocol xml under =src/wayland/protocol= is river's own, taken from the
-version in =guix/sill/packages/river.scm=. They go up together: the bindings are
+version in =guix/harbor/packages/river.scm=. They go up together: the bindings are
 generated from that xml, and =make= says so and rebuilds them when it moves.

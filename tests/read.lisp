@@ -1,4 +1,4 @@
-(in-package #:sill/test)
+(in-package #:harbor/test)
 
 (def-suite read :in all)
 (in-suite read)
@@ -70,23 +70,35 @@
   (is (eq :taken (mode:press "i")))
   (is (eq :taken (mode:press "SPC")))
   (is (string= "hi " (read-query)))
-  ;; a chord the reading mode binds is a command, not a character
+
   (is (eq :taken (mode:press "C-u")))
   (is (string= "" (read-query)))
   (mode:press "C-g")
   (is (not (readingp)))
-  ;; and with no prompt up it is unbound again
+
   (is (eq :unbound (mode:press "h"))))
 
 (test the-mode-in-force-while-reading-keeps-every-global-chord
   (let ((rang nil))
     (global-set-key "s-8" (lambda () (setf rang t)))
     (read-from "> " '() :on-choose #'identity)
-    (is (typep (current-mode) 'sill/read::reading))
+    (is (typep (current-mode) 'harbor/read::reading))
     (is (eq :taken (mode:press "s-8")))
     (is (eq t rang))
     (read-cancel)
     (global-unset-key "s-8")))
+
+(test the-chosen-row-is-one-of-the-rows-it-shows
+  (read-from "> " (loop :for i :from 0 :below 50 :collect (format nil "item-~2,'0d" i))
+             :on-choose #'identity)
+  (dolist (at '(0 7 25 49))
+    (setf (g:value (harbor/read::index (harbor/read::%now))) at)
+    (multiple-value-bind (start rows)
+        (harbor/read::%around (read-candidates) at)
+      (is (<= start at (+ start (1- (length rows)))))
+      (is (<= (length rows) harbor/read::+rows+))
+      (is (string= (nth at (read-candidates)) (nth (- at start) rows)))))
+  (read-cancel))
 
 (test the-list-is-a-place-so-it-moves-under-the-prompt
   (let ((c (make-cell '("one" "two"))))
@@ -110,3 +122,24 @@
     (read-cancel)
     (is (null (visiblep s))))
   (forget-surface "read"))
+
+(test a-popup-steps-over-what-it-cannot-choose-and-runs-what-it-chose
+  (let ((ran nil))
+    (popup "probe" (list (cons "One" (lambda () (push :one ran)))
+                         :separator
+                         (cons "Off" nil)
+                         (cons "Two" (lambda () (push :two ran)))))
+    (unwind-protect
+         (progn
+           (is (popup-open-p "probe"))
+           (popup-next)
+           (is (= 0 (popup-index)))
+           (popup-next)
+           (is (= 3 (popup-index)))
+           (popup-next)
+           (is (= 0 (popup-index)))
+           (popup-previous)
+           (popup-choose)
+           (is (equal '(:two) ran))
+           (is (not (popup-open-p))))
+      (popup-close))))

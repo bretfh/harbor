@@ -1,4 +1,4 @@
-(in-package #:sill/dev)
+(in-package #:harbor/dev)
 
 (defun %wifi ()
   (let (found)
@@ -13,9 +13,9 @@
                 found))))))
 
 (defun %route-device ()
-  (let* ((said (sh:sh "ip -o route get 1.1.1.1 2>/dev/null"))
-         (at (search " dev " said)))
-    (when at (first (sh:words (subseq said (+ at 5)))))))
+  (let* ((text (sh:sh "ip -o route get 1.1.1.1 2>/dev/null"))
+         (at (search " dev " text)))
+    (when at (first (sh:words (subseq text (+ at 5)))))))
 
 (defdevice net
   :describes "what is connected, and what else is in the air")
@@ -29,9 +29,9 @@
   (online :reads (and (search "connected" (sh:sh "nmcli -t -f STATE general")) t))
   (wifi :reads  (%wifi)
         :writes (lambda (value)
-                  (if (eq :rescan said)
+                  (if (eq :rescan value)
                       (sh:argv "nmcli" "device" "wifi" "rescan")
-                      (sh:argv "nmcli" "device" "wifi" "connect" said))
+                      (sh:argv "nmcli" "device" "wifi" "connect" value))
                   t)))
 
 (defdriver net (:needs "ip" :every 10)

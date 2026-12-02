@@ -1,18 +1,21 @@
 (use-modules (guix profiles) (gnu packages))
 (add-to-load-path (string-append (dirname (current-filename)) "/guix"))
-(use-modules (sill packages river) (sill packages wayflan))
+(use-modules (harbor packages river) (harbor packages wayflan) (harbor packages fonts))
 
 (concatenate-manifests
  (list (specifications->manifest
         (list "sbcl"
-              ;; bench/screen.sh: a compositor to be, or to sit on, a capture
-              ;; of what landed, a client to place and keys to send it
+
+              "coreutils"
+
               "sway"
               "grim"
               "foot"
               "wtype"
               "cairo"
               "libxkbcommon"
+              "librsvg"
+              "linux-pam"
               "gcc-toolchain"
               "pkg-config"
               "sbcl-alexandria"
@@ -44,4 +47,4 @@
               "sbcl-anaphora"
               "sbcl-cl-utilities"
               "sbcl-net.didierverna.asdf-flv"))
-       (packages->manifest (list river-0.4 sbcl-wayflan))))
+       (packages->manifest (list river sbcl-wayflan font-nunito))))

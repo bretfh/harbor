@@ -1,7 +1,7 @@
-(in-package #:sill/dev)
+(in-package #:harbor/dev)
 
 (defun %copies (line)
-  (lambda (value) (sh:feed line (princ-to-string said)) t))
+  (lambda (value) (sh:feed line (princ-to-string value)) t))
 
 (defdevice clip :describes "the desktop's clipboard")
 

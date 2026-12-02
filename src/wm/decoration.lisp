@@ -1,0 +1,187 @@
+(in-package #:harbor/wm)
+
+(defvar *window-border-width* 0)
+(defvar *window-border-color* "#3b393e")
+(defvar *focused-border-color* "#675072")
+(defvar *window-decoration* nil)
+
+(defun %channel (n) (round (* n #xffffffff) 255))
+
+(defun %border-color (w it)
+  (let ((want (if (eq it (focused-of w))
+                  *focused-border-color*
+                  *window-border-color*)))
+    (or (ui:unhex want) '(0 0 0))))
+
+(defun %borders (w it)
+  (let ((width (if (window-fullscreen-p it) 0 *window-border-width*)))
+    (if (plusp width)
+        (destructuring-bind (r g b) (%border-color w it)
+          (list +all-edges+ width (%channel r) (%channel g) (%channel b)
+                #xffffffff))
+        (list nil 0 0 0 0 0))))
+
+(defun %borders-now (w)
+  (dolist (it (windows-of w))
+    (let ((want (%borders w it)))
+      (unless (equal want (window-borders it))
+        (setf (window-borders it) want)
+        (destructuring-bind (edges width r g b a) want
+          (river-window-v1.set-borders (of it) edges width r g b a))))))
+
+(defun %decoration-now (w)
+  (dolist (it (windows-of w))
+    (let ((want (case *window-decoration*
+                  (:server :server)
+                  (:client :client)
+                  (:prefer-server (if (member (window-decoration-hint it) '(:only-supports-csd :prefers-csd))
+                                      :client :server))
+                  (:hint (case (window-decoration-hint it)
+                           ((:prefers-ssd) :server)
+                           ((:only-supports-csd :prefers-csd) :client)
+                           (t nil)))
+                  (t nil))))
+      (unless (or (null want) (eq want (window-decoration it)))
+        (setf (window-decoration it) want)
+        (if (eq want :server)
+            (river-window-v1.use-ssd (of it))
+            (river-window-v1.use-csd (of it)))))))
+
+(defclass decoration ()
+  ((name   :initarg :name   :reader decoration-name)
+   (side   :initarg :side   :reader decoration-side)
+   (wants  :initarg :wants  :reader decoration-wants)
+   (places :initarg :places :reader decoration-places)
+   (builds :initarg :builds :reader decoration-builds)
+   (passive :initarg :passive :reader decoration-passive :initform nil)
+   (insets :initarg :insets :reader decoration-insets :initform nil)
+   (ring :initarg :ring :reader decoration-ring :initform nil)
+   (still :initarg :still :reader decoration-still :initform nil)))
+
+(defvar *decorations* (g:name-place 'decorations (g:make-cell nil)))
+
+(defun decorations () (g:value *decorations*))
+
+(defun create-decoration (name side wants places builds &key passive insets ring still)
+  (let ((it (make-instance 'decoration :name (princ-to-string name) :side side
+                                       :wants wants :places places :builds builds
+                                       :passive passive :insets insets :ring ring
+                                       :still still)))
+    (setf (g:value *decorations*)
+          (append (remove (decoration-name it) (decorations)
+                          :key #'decoration-name :test #'string=)
+                  (list it)))
+    (layout-now)
+    it))
+
+(defun forget-decoration (name)
+  (setf (g:value *decorations*)
+        (remove (princ-to-string name) (decorations)
+                :key #'decoration-name :test #'string=))
+  (layout-now)
+  name)
+
+(defmacro defdecoration (name (window &key (side :above) (when t) passive insets ring still
+                                           (x 0) (y 0) width height)
+                         &body body)
+  `(create-decoration ,(string-downcase (string name)) ,side
+                      (lambda (,window) (declare (ignorable ,window)) ,when)
+                      (lambda (,window)
+                        (declare (ignorable ,window))
+                        (list ,x ,y
+                              ,(or width `(window-width ,window))
+                              ,(or height `(window-height ,window))))
+                      (lambda (,window) (declare (ignorable ,window)) ,@body)
+                      :passive ,passive :insets (quote ,insets) :ring ,ring :still ,still))
+
+(defclass decorated ()
+  ((pane  :initarg :pane  :reader decorated-pane)
+   (tree  :initarg :tree  :reader decorated-tree)
+   (watch :initarg :watch :accessor decorated-watch)
+   (by    :initarg :by    :reader decorated-by)))
+
+(defun %wanted (it d)
+  (and (not (window-minimized-p it))
+       (not (window-fullscreen-p it))
+       (handler-case (funcall (decoration-wants d) it)
+         (error (c) (g:note "~a: ~a" (decoration-name d) c) nil))))
+
+(defun %where-placed (it d)
+  (handler-case (funcall (decoration-places d) it)
+    (error (c) (g:note "~a: ~a" (decoration-name d) c)
+      (list 0 0 (window-width it) (window-height it)))))
+
+(defun %undecorate (w it d)
+  (declare (ignore w))
+  (let ((had (assoc d (window-decorations it))))
+    (when had
+      (g:unwatch (decorated-watch (cdr had)))
+      (ignore-errors (wl:close-pane (decorated-pane (cdr had))))
+      (setf (window-decorations it) (remove had (window-decorations it))))))
+
+(defun %look (it d)
+  (unless (decoration-still d)
+    (list (eq it (current-window)) (window-title it) (window-app-id it)
+          (window-maximized-p it) (window-fullscreen-p it))))
+
+(defun %decorate (w it d)
+  (let* ((s (screen-of w))
+         (look (g:make-derived (lambda () (windows) (current-window) (%look it d))))
+         (shown (%look it d))
+         (tree (g:make-derived (lambda ()
+                                 (g:value look)
+                                 (funcall (decoration-builds d) it))))
+         (first-tree (let ((g:*await-inline* t)) (g:value tree)))
+         (pane (make-instance 'wl:pane :name (format nil "~a/~a" (decoration-name d)
+                                                    (window-id it))
+                                       :shell (wl:shell s) :tree first-tree
+                                       :passive (decoration-passive d)
+                                       :ring (decoration-ring d)))
+         (done (make-instance 'decorated :pane pane :tree tree :by d :watch nil)))
+    (destructuring-bind (x y width height) (%where-placed it d)
+      (wl:open-decoration pane (of it) (decoration-side d) x y width height))
+    (setf (decorated-watch done)
+          (g:watch tree
+                   (lambda (of now)
+                     (declare (ignore of))
+                     (let ((now-look (%look it d)))
+                       (unless (equal now-look shown)
+                         (setf shown now-look)
+                         (wl:on-wayland s
+                                        (lambda ()
+                                          (when (member done (mapcar #'cdr (window-decorations it)))
+                                            (setf (wl:tree pane) now (wl:dirty pane) t)
+                                            (cycle w)))))))
+                   :when :always
+                   :name (format nil "wm<-~a" (wl:name pane))))
+    (push (cons d done) (window-decorations it))))
+
+(defun %decorations-now (w)
+  (when (screen-of w)
+    (let ((all (decorations)))
+      (dolist (it (windows-of w))
+        (dolist (had (copy-list (window-decorations it)))
+          (unless (and (member (car had) all) (%wanted it (car had)))
+            (%undecorate w it (car had))))
+        (dolist (d all)
+          (when (and (%wanted it d) (not (assoc d (window-decorations it))))
+            (handler-case (%decorate w it d)
+              (error (c) (g:note "decorating with ~a: ~a" (decoration-name d) c)))))))))
+
+(defun %decorations-render (w)
+  (dolist (it (windows-of w))
+    (dolist (had (window-decorations it))
+      (let ((pane (decorated-pane (cdr had))))
+        (destructuring-bind (x y width height) (%where-placed it (car had))
+          (wl:move-decoration pane x y (max 1 width) (max 1 height)))
+        (wl:render pane)))))
+
+(defun %undecorate-all (w it)
+  (dolist (had (copy-list (window-decorations it)))
+    (%undecorate w it (car had))))
+
+(defun window-insets (it)
+  (let ((sum (list 0 0 0 0)))
+    (dolist (d (decorations) sum)
+      (when (and (decoration-insets d) (%wanted it d))
+        (setf sum (mapcar #'max sum (decoration-insets d)))))))

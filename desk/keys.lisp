@@ -1,0 +1,30 @@
+(in-package #:harbor/user)
+
+(setq-default 'terminal "alacritty")
+
+(global-set-key "s-RET" '(run (format nil "setsid -f ~a" (mode-value 'terminal))))
+(global-set-key "s-l"   '(lock))
+(global-set-key "s-S-q" '(exit-harbor))
+(global-set-key "s-w"   '(shuffle-wallpaper))
+(global-set-key "s-q"   '(let ((app (front-app))) (when app (mapc #'window-close (app-windows app)))))
+(global-set-key "s-m"   '(minimize (current-window)))
+(global-set-key "s-h"   '(let ((app (front-app))) (when app (mapc #'minimize (app-windows app)))))
+(global-set-key "s-f"   '(window-zoom (current-window)))
+(global-set-key "s-S-f" '(let ((w (current-window)))
+                          (when w (if (window-fullscreen-p w) (window-unfullscreen w) (window-fullscreen w)))))
+(global-set-key "F6"    '(window-next))
+(global-set-key "S-F6"  '(window-previous))
+(global-set-key "s-TAB" '(read-from "Window: " 'windows :text #'window-title
+                                    :on-choose (lambda (w) (if (window-minimized-p w)
+                                                               (restore w)
+                                                               (window-focus w)))))
+(global-set-key "s-Mouse1" '(window-move))
+(global-set-key "s-Mouse3" '(window-resize))
+
+(loop :for n :from 1 :to 9
+      :do (let ((n n))
+            (global-set-key (format nil "s-~d" n) (lambda () (switch-space n)))
+            (global-set-key (format nil "C-s-~d" n)
+                            (lambda () (window-to-space (current-window) n)))))
+(global-set-key "s-Left"  '(space-previous))
+(global-set-key "s-Right" '(space-next))

@@ -1,9 +1,4 @@
-(in-package #:sill/mode)
-
-;;; A mode is a class, and deriving one is deriving a class: what a mode holds
-;;; is looked for in it and then in what it was derived from, which is the
-;;; whole of the hierarchy. Keys and values are held the same way, so a mode
-;;; that says nothing about a chord or a value gets what its parent says.
+(in-package #:harbor/mode)
 
 (defclass mode ()
   ((keys   :initform (make-hash-table :test 'equal) :reader mode-keys)
@@ -12,6 +7,13 @@
 (defvar *modes* (make-hash-table :test 'eq))
 (defvar *current* (g:make-cell nil))
 (defvar *pending* nil)
+(defvar *waiting* (g:make-cell nil))
+
+(defun %pend (keys)
+  (setf *pending* keys)
+  (unless (eq (and keys t) (g:value *waiting*))
+    (setf (g:value *waiting*) (and keys t)))
+  keys)
 
 (defmacro define-mode (name parents &body options)
   `(progn
@@ -23,10 +25,9 @@
   (etypecase name
     (symbol (or (gethash name *modes*)
                 (setf (gethash name *modes*) (make-instance name))))
-    (string (let ((said (string-upcase name)))
-              (loop :for key :being :the :hash-keys :of *modes*
-                    :when (string= said (symbol-name key))
-                      :do (return (gethash key *modes*)))))))
+    (string (loop :for key :being :the :hash-keys :of *modes*
+                  :when (string-equal name (symbol-name key))
+                    :do (return (gethash key *modes*))))))
 
 (defgeneric as-mode (it)
   (:method ((it mode)) it)
@@ -51,15 +52,10 @@
      (unwind-protect (progn (setf (current-mode) ,it) ,@body)
        (setf (g:value *current*) was))))
 
-;;; What a mode is derived from, nearest first, and only the modes: the
-;;; standard classes above them hold nothing.
-
 (defun %chain (m)
   (loop :for c :in (closer-mop:class-precedence-list (class-of m))
         :for had := (gethash (class-name c) *modes*)
         :when had :collect had))
-
-;;; keys
 
 (defun %spelled (chord) (spelled (chord (princ-to-string chord))))
 
@@ -101,13 +97,51 @@
 
 (defun chords-in-force () (g:value *chords*))
 
-;;; what a chord does when it is pressed, prefixes and all
+(defparameter +typing+
+  '("SPC" "RET" "TAB" "DEL" "Escape" "PageUp" "PageDown" "Up" "Down" "Left" "Right"
+    "Home" "End" "Delete" "Insert"))
 
-;; What an unbound chord does. Nothing, normally -- but something reading a
-;; line wants the key that is bound to nothing, and both the chords the
-;; compositor hands back and the keys a surface is given end up here, so this
-;; is the one place that has to know.
+(defun typing-key-p (k)
+  (and (not (or (key-ctrl k) (key-meta k) (key-super k)))
+       (let ((sym (key-sym k)))
+         (or (= 1 (length sym)) (member sym +typing+ :test #'string=)))))
+
+(defun %grabbed-first (chord)
+  (let ((k (first (chord chord))))
+    (and k (not (typing-key-p k)) (spelled (list k)))))
+
+(defvar *grabs*
+  (g:name-place 'chords-to-grab
+                (g:make-derived (lambda ()
+                                  (g:depend-on *current*)
+                                  (g:depend-on *waiting*)
+                                  (if (g:value *waiting*)
+                                      (mapcar #'car (keys-in-force))
+                                      (remove-duplicates
+                                       (remove nil (mapcar (lambda (each) (%grabbed-first (car each)))
+                                                           (keys-in-force (global-map))))
+                                       :test #'string=))))))
+
+(defun chords-to-grab () (g:value *grabs*))
+
+(defvar *surface-modes* (make-hash-table :test 'equal :synchronized t))
+(defvar *focused-name* (lambda () nil))
+(defvar *focused-mode* (lambda (name) (declare (ignore name)) nil))
+
+(defun surface-mode (name) (gethash (princ-to-string name) *surface-modes*))
+
+(defun (setf surface-mode) (it name)
+  (setf (gethash (princ-to-string name) *surface-modes*) it))
+
+(defun settle (&optional (name (funcall *focused-name*)))
+  (let ((it (and name (or (surface-mode name) (funcall *focused-mode* name)))))
+    (unless (eq (and it (as-mode it)) (g:value *current*))
+      (setf (current-mode) it))
+    (current-mode)))
+
 (defvar *unbound* nil)
+
+(defvar *run* #'funcall)
 
 (defun pending () (when *pending* (spelled *pending*)))
 
@@ -120,24 +154,22 @@
                       (char= #\Space (char had n)))))
              (keys-in-force it))))
 
-(defun press (said &optional (it (current-mode)))
-  (let* ((keys (append *pending* (chord (princ-to-string said))))
+(defun press (spec &optional (it (current-mode)))
+  (let* ((keys (append *pending* (chord (princ-to-string spec))))
          (chord (spelled keys))
          (does (lookup-key chord it)))
     (cond (does
-           (setf *pending* nil)
-           (handler-case (progn (funcall does) :taken)
+           (%pend nil)
+           (handler-case (progn (funcall *run* does) :taken)
              (error (c)
                (g:note "~a: ~a" chord c)
                (ignore-errors
                 (let ((*print-pretty* nil))
                   (sb-debug:print-backtrace :count 20 :stream *error-output*)))
                :taken)))
-          ((prefixp chord it) (setf *pending* keys) :pending)
-          (t (setf *pending* nil)
+          ((prefixp chord it) (%pend keys) :pending)
+          (t (%pend nil)
              (or (and *unbound* (funcall *unbound* chord)) :unbound)))))
-
-;;; values
 
 (defun setq-mode (it name value)
   (setf (gethash name (mode-values (as-mode it))) value))

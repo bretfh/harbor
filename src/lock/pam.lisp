@@ -1,0 +1,48 @@
+(in-package #:harbor/lock)
+
+(defvar *library* "libpam.so.0")
+(defvar *loaded* nil)
+(defvar *secret* nil)
+(defvar *lock-service* "harbor")
+
+(cffi:defcstruct pam-message (style :int) (text :pointer))
+(cffi:defcstruct pam-response (answer :pointer) (code :int))
+(cffi:defcstruct pam-conv (converse :pointer) (data :pointer))
+
+(defconstant +prompt-hidden+ 1)
+(defconstant +prompt-shown+ 2)
+
+(cffi:defcallback converse :int ((count :int) (messages :pointer) (out :pointer) (data :pointer))
+  (declare (ignore data))
+  (let ((answers (cffi:foreign-alloc '(:struct pam-response) :count count)))
+    (dotimes (i count)
+      (let* ((message (cffi:mem-aref messages :pointer i))
+             (style (cffi:foreign-slot-value message '(:struct pam-message) 'style))
+             (answer (cffi:mem-aptr answers '(:struct pam-response) i)))
+        (setf (cffi:foreign-slot-value answer '(:struct pam-response) 'answer)
+              (if (member style (list +prompt-hidden+ +prompt-shown+))
+                  (cffi:foreign-string-alloc (or *secret* ""))
+                  (cffi:null-pointer))
+              (cffi:foreign-slot-value answer '(:struct pam-response) 'code)
+              0)))
+    (setf (cffi:mem-ref out :pointer) answers)
+    0))
+
+(defun %load ()
+  (unless *loaded*
+    (cffi:load-foreign-library *library*)
+    (setf *loaded* t)))
+
+(defun authenticate (user secret &key (service *lock-service*))
+  (%load)
+  (cffi:with-foreign-objects ((conv '(:struct pam-conv)) (handle :pointer))
+    (setf (cffi:foreign-slot-value conv '(:struct pam-conv) 'converse) (cffi:callback converse)
+          (cffi:foreign-slot-value conv '(:struct pam-conv) 'data) (cffi:null-pointer))
+    (let ((*secret* secret))
+      (and (zerop (cffi:foreign-funcall "pam_start" :string service :string user
+                                                    :pointer conv :pointer handle :int))
+           (let* ((h (cffi:mem-ref handle :pointer))
+                  (ok (and (zerop (cffi:foreign-funcall "pam_authenticate" :pointer h :int 0 :int))
+                           (zerop (cffi:foreign-funcall "pam_acct_mgmt" :pointer h :int 0 :int)))))
+             (cffi:foreign-funcall "pam_end" :pointer h :int (if ok 0 7) :int)
+             ok)))))

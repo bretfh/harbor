@@ -1,4 +1,4 @@
-(in-package #:sill/test)
+(in-package #:harbor/test)
 
 (def-suite dev :in all)
 (in-suite dev)
@@ -12,8 +12,12 @@
 
 (defdriver probe ()
   (count :reads *made-up*
-         :writes (lambda (said) (setf *made-up* said)))
+         :writes (lambda (value) (setf *made-up* value)))
   (nothing :reads nil :else :instead))
+
+(defparameter +a-variable+ "harbor-test-variable")
+
+(sb-posix:setenv +a-variable+ "one" 1)
 
 (test the-way-this-machine-has-is-the-one-that-answers
   (let ((d (device "probe")))
@@ -67,12 +71,19 @@
       (is (= had runs)))
     (forget-surface "meter")))
 
+(test a-writer-a-driver-ships-reaches-the-machine
+  (let ((p (dev::reading "env" (string-upcase +a-variable+))))
+    (is (not (null p)))
+    (is (string= "one" (value p)))
+    (setf (value p) "two")
+    (is (string= "two" (uiop:getenv +a-variable+)))
+    (is (string= "two" (value p)))))
+
 (test what-the-machine-says-is-what-a-reading-says
   (let ((hour (clock-hour)))
     (is (= 2 (length hour)))
     (is (every #'digit-char-p hour))
     (is (<= 0 (sys-ram) 100))))
-
 
 (defdriver probe ()
   (other :reads *made-up*))
@@ -83,8 +94,7 @@
     (touch (generation d))
     (is (= 1 (probe-count)))
     (is (= 1 (probe-other)))
-    ;; the writer sets *made-up*, so a reading that was re-run would say 2 --
-    ;; only the one that was written is
+
     (setf (probe-count) 2)
     (is (= 2 (probe-count)))
     (is (= 1 (probe-other)))

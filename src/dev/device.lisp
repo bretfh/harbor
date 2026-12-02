@@ -1,12 +1,12 @@
-(defpackage #:sill/dev
+(defpackage #:harbor/dev
   (:use #:cl)
   (:shadow #:read #:write)
-  (:local-nicknames (#:g #:sill/graph) (#:sh #:sill/sh))
+  (:local-nicknames (#:g #:harbor/graph) (#:sh #:harbor/sh))
   (:export
    #:device #:defdevice #:defdriver #:devices #:device-class #:driver-for
    #:needs #:arguments #:readings #:generation #:close-devices
-   #:reader-names))
-(in-package #:sill/dev)
+   #:reader-names #:app-entries #:app-entry #:app-name #:app-icon #:app-launch #:icon-file #:name-app #:learn-app))
+(in-package #:harbor/dev)
 
 (defvar *devices* (make-hash-table :test 'equal))
 (defvar %attending nil)
@@ -39,33 +39,30 @@
   (:method ((d device)) (mapcar #'first (rows-of d))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (defun %said (name) (string-downcase (princ-to-string name)))
+  (defun %name (name) (string-downcase (princ-to-string name)))
   (defun %symbol (name)
-    (intern (string-upcase (princ-to-string name)) :sill/dev))
+    (intern (string-upcase (princ-to-string name)) :harbor/dev))
   (defun %reader-name (device word)
     (intern (format nil "~a-~a" (string-upcase (princ-to-string device))
                     (string-upcase (princ-to-string word)))
-            :sill/dev)))
+            :harbor/dev)))
 
-;; A reading is a function, and the symbol that names it is what a widget binds
-;; to. Both have to be reachable from whatever package a config is in, so a
-;; reader that lands after the one package exists is published there too.
 (defun publish (name)
   (pushnew name *reader-names*)
-  (export name :sill/dev)
-  (let ((p (find-package '#:sill)))
+  (export name :harbor/dev)
+  (let ((p (find-package '#:harbor)))
     (when p (import name p) (export name p)))
   name)
 
 (defun reader-names () *reader-names*)
 
 (defun device-class (name)
-  (let* ((s (find-symbol (string-upcase (princ-to-string name)) :sill/dev))
+  (let* ((s (find-symbol (string-upcase (princ-to-string name)) :harbor/dev))
          (c (and s (find-class s nil))))
     (and c (subtypep c 'device) c)))
 
 (defun devices ()
-  (sort (mapcar (lambda (c) (%said (class-name c)))
+  (sort (mapcar (lambda (c) (%name (class-name c)))
                 (sb-mop:class-direct-subclasses (find-class 'device)))
         #'string<))
 
@@ -80,8 +77,6 @@
        (find-if (lambda (c) (every #'sh:has (needs (%prototype c))))
                 (%ways class))))
 
-;;; What a driver's readings are written out of
-
 (defun clamped (v) (max 0 (min 100 v)))
 
 (defun writes-line (line)
@@ -90,8 +85,8 @@
 (defun writes-argv (&rest words)
   (lambda (value) (apply #'sh:argv (append words (list value))) t))
 
-(defun non-empty (said)
-  (when (plusp (length said)) said))
+(defun non-empty (text)
+  (when (plusp (length text)) text))
 
 (defmacro %taking (d takes form)
   (if takes
@@ -117,10 +112,10 @@
     `(eval-when (:compile-toplevel :load-toplevel :execute)
        (unless (fboundp ',fname)
          (setf (fdefinition ',fname)
-               (lambda () (g:value (reading ,(%said device) ,key))))
+               (lambda () (g:value (reading ,(%name device) ,key))))
          (setf (fdefinition '(setf ,fname))
-               (lambda (,v) (setf (g:value (reading ,(%said device) ,key)) ,v))))
-       (g:name-place ',fname (lambda () (reading ,(%said device) ,key)))
+               (lambda (,v) (setf (g:value (reading ,(%name device) ,key)) ,v))))
+       (g:name-place ',fname (lambda () (reading ,(%name device) ,key)))
        (publish ',fname))))
 
 (defmacro defdriver (name (&key needs tails every takes rows) &body readings)
@@ -165,10 +160,9 @@
   (setf (rows-of d) (rows d)))
 
 (defun %row (d key)
-  (find (%said key) (rows-of d) :key #'first :test #'equal))
+  (find (%name key) (rows-of d)
+        :key (lambda (row) (%name (first row))) :test #'equal))
 
-;; What a reading was worked out from: the device moving on, which a tail line
-;; or a tick says, and its own, which only a write to that reading says.
 (defun %generation (d key)
   (or (gethash key (generations d))
       (setf (gethash key (generations d)) (g:make-cell 0))))
@@ -184,22 +178,19 @@
                  (g:depend-on mine)
                  (if row
                      (funcall (second row))
-                     (let ((said (read d key)))
-                       (if (null said) (fallback d key) said))))
+                     (let ((value (read d key)))
+                       (if (null value) (fallback d key) value))))
                (lambda (value)
                  (let ((writes (and row (third row))))
                    (if writes
                        (funcall writes value)
                        (write d key value)))
-                 ;; only what was written moved. Moving the whole device on here
-                 ;; would re-run every other reading it has -- writing
-                 ;; audio-volume would fork wpctl status for audio-sinks, once
-                 ;; per step of a slider drag.
+
                  (g:touch mine)
                  value))))))
 
 (defun device (what &rest arguments)
-  (let ((name (%said what)))
+  (let ((name (%name what)))
     (or (gethash name *devices*)
         (let ((kind (device-class name)))
           (when kind
@@ -215,13 +206,13 @@
 
 (defun readings (what)
   (let ((d (device what)))
-    (and d (sort (mapcar #'%said (%keys d)) #'string<))))
+    (and d (sort (mapcar #'%name (%keys d)) #'string<))))
 
 (defun %attend (d)
   (dolist (line (tails d))
     (let* ((heard (sh:tail line))
-           (w (g:watch heard (lambda (of said)
-                               (declare (ignore of said))
+           (w (g:watch heard (lambda (of now)
+                               (declare (ignore of now))
                                (g:touch (generation d)))
                        :when :always
                        :name (format nil "~a<-~a" (name d) line))))

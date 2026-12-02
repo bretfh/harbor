@@ -1,29 +1,42 @@
-(defpackage #:sill/sh
+(defpackage #:harbor/sh
   (:use #:cl)
-  (:local-nicknames (#:g #:sill/graph))
+  (:local-nicknames (#:g #:harbor/graph))
   (:export
    #:sh #:argv #:feed #:run #:has
    #:lines #:words #:number-in #:first-line
    #:tail #:close-tail #:close-tails #:command
-   #:*cache-seconds*))
-(in-package #:sill/sh)
-
-;;; Asking the shell a question.
-;;;
-;;; The answer stands for a moment. Several different readings shell out to the
-;;; same line inside one pass -- audio-volume and audio-muted both run wpctl
-;;; get-volume -- and the graph cannot see that, because they are different
-;;; places asking the same question.
+   #:*cache-seconds* #:*wait-seconds*))
+(in-package #:harbor/sh)
 
 (defparameter *cache-seconds* 1/4)
 (defparameter *cache-limit* 256)
 
 (defvar *cache* (make-hash-table :test 'equal :synchronized t))
 
+(defparameter *wait-seconds* 5)
+
+(defvar *deadline* :unknown)
+
+(defun %deadline ()
+  (when (eq *deadline* :unknown)
+    (setf *deadline*
+          (and (ignore-errors
+                (uiop:run-program '("timeout" "--version")
+                                  :output nil :error-output nil
+                                  :ignore-error-status t)
+                t)
+               t)))
+  *deadline*)
+
+(defun %waited (argv)
+  (if (%deadline)
+      (list* "timeout" "-k" "1" (princ-to-string *wait-seconds*) argv)
+      argv))
+
 (defun %run (argv)
   (multiple-value-bind (out err code)
-      (uiop:run-program argv :output '(:string :stripped t)
-                             :error-output nil :ignore-error-status t)
+      (uiop:run-program (%waited argv) :output '(:string :stripped t)
+                                       :error-output nil :ignore-error-status t)
     (declare (ignore err code))
     out))
 
@@ -53,14 +66,13 @@
 
 (defun feed (line text)
   (with-input-from-string (in (princ-to-string text))
-    (uiop:run-program (list "sh" "-c" line) :input in :output nil
-                                            :error-output nil
-                                            :ignore-error-status t))
+    (uiop:run-program (%waited (list "sh" "-c" line))
+                      :input in :output nil
+                      :error-output nil
+                      :ignore-error-status t))
   t)
 
 (defun has (command) (plusp (length (sh "command -v ~a 2>/dev/null" command))))
-
-;;; Text a program answered with
 
 (defun lines (text)
   (remove "" (uiop:split-string (or text "") :separator '(#\Newline))
@@ -72,9 +84,6 @@
 
 (defun first-line (text) (first (lines text)))
 
-;; a reading that answers something other than a number has answered nothing:
-;; "1.2.3" reads as a symbol, and a symbol reaching arithmetic breaks somewhere
-;; else entirely.
 (defun number-in (text)
   (let* ((text (or text ""))
          (start (position-if (lambda (c) (or (digit-char-p c) (char= c #\-))) text)))
@@ -82,15 +91,10 @@
       (let* ((end (or (position-if-not (lambda (c) (or (digit-char-p c) (char= c #\.)))
                                        text :start (1+ start))
                       (length text)))
-             (said (ignore-errors
-                    (let ((*read-eval* nil))
-                      (read-from-string (subseq text start end))))))
-        (when (realp said) said)))))
-
-;;; Starting something and not waiting for it.
-;;;
-;;; What sill was started with is sill's: a program it launches must not inherit
-;;; the build environment, or every child gets sill's lisp source registry.
+             (n (ignore-errors
+                 (let ((*read-eval* nil))
+                   (read-from-string (subseq text start end))))))
+        (when (realp n) n)))))
 
 (defparameter +not-inherited+
   '("GUIX_ENVIRONMENT" "CL_SOURCE_REGISTRY" "ASDF_OUTPUT_TRANSLATIONS"
@@ -112,14 +116,9 @@
                        :output nil :error-output nil)
   t)
 
-;;; Leaving a program running: tail -f, as a place holding its latest line.
-;;;
-;;; The child is tethered to our stdin, so it goes when we do even if sill is
-;;; killed outright.
-
 (defparameter +tether+
-  "~a & sill_child=$!; trap 'kill $sill_child 2>/dev/null' EXIT; ~
-   cat >/dev/null; kill $sill_child 2>/dev/null")
+  "~a & harbor_child=$!; trap 'kill $harbor_child 2>/dev/null' EXIT; ~
+   cat >/dev/null; kill $harbor_child 2>/dev/null")
 
 (defvar *tails* (make-hash-table :test 'equal :synchronized t))
 

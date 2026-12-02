@@ -1,40 +1,43 @@
-(defpackage #:sill/ui
+(defpackage #:harbor/ui
   (:use #:cl)
-  (:import-from #:sill/graph #:value #:place #:same #:as-handler)
-  (:local-nicknames (#:g #:sill/graph))
+  (:import-from #:harbor/graph #:value #:place #:same #:as-handler)
+  (:local-nicknames (#:g #:harbor/graph))
   (:export
-   ;; what a widget is
+
    #:widget #:parts #:label #:rule #:gap #:picture #:calendar #:slider #:ring
    #:column #:row #:stack #:box #:center #:centerbox #:scroll #:action #:choice
-   #:icon #:button #:image #:rows #:glyph
+   #:icon #:button #:image #:rows #:glyph #:positioned #:snapshot #:shot
    #:on-click #:on-change #:set-on-click #:set-on-change
-   #:text #:value #:css-class-name #:hint #:hoveredp #:chosen #:expand
+   #:text #:value #:css-class-name #:hint #:hoveredp #:pressedp #:releasesp #:chosen #:expand
    #:background-color #:background-image #:border-radius #:font-size
    #:padding #:margin #:min-width #:min-height
    #:top #:left #:bottom #:right #:width #:height #:fraction
    #:upright #:spacing #:align #:offset #:fixed-width #:fixed-height
-   #:before #:after #:low #:high #:track #:thickness #:diameter
+   #:before #:after #:mark-of #:low #:high #:track #:thickness #:diameter #:turn
    #:year #:month #:day #:path #:start #:middle #:end
-   #:confirm
-   ;; what it is painted with
+   #:confirm #:*clicked* #:clicked-place #:anchored #:find-hinted
+
    #:medium #:text-size #:line-height #:measure #:lay #:paint
+   #:boldp #:italicp #:underlinep #:family-of
    #:restyle #:style-of #:with-pass #:under #:clicked #:clicked-at #:value-at
-   #:scrolling-under
-   ;; how it looks
+   #:scrolling-under #:hovering #:hover #:press-at #:unpress
+
    #:face #:fg #:bg #:bold #:italic #:underline #:ink #:attrs #:in-force
    #:with-faces #:faces-in-force #:faces #:sheet
    #:theme #:themes #:themed #:define-theme #:set-face
    #:active #:color #:metric #:unhex #:hex
-   #:style #:styles #:put-rules #:selector #:rules #:resolve
+   #:style #:styles #:put-rules #:defstyles #:put-sheet #:selector #:rules #:resolve
    #:property #:properties #:classes #:glass #:mono #:radius #:hovered
-   ;; where it goes
-   #:surface #:surfaces #:defsurface #:defwindow #:create-surface
+
+   #:surface #:surfaces #:defsurface #:defwindow #:create-surface #:*surface-up-hook* #:surface-up
+   #:*keyboard-surface* #:keyboard-surface #:harbor-file #:*root*
    #:forget-surface #:name #:tree #:size #:visiblep #:windowp #:title #:shown
    #:show #:hide #:toggle
    #:reserve
    #:where #:anchor-edges #:anchor-width #:anchor-height #:anchor-reserve
-   #:anchor-margin #:anchor-keyboard #:keyboardp #:on-declare #:on-forget))
-(in-package #:sill/ui)
+   #:anchor-margin #:anchor-keyboard #:anchor-output #:anchor-layer #:anchor-rect #:passivep #:lockp #:app-id
+   #:keyboardp #:output-of #:on-declare #:on-forget))
+(in-package #:harbor/ui)
 
 (defclass widget ()
   ((parts   :initarg :parts   :accessor parts   :initform nil)
@@ -43,6 +46,7 @@
    (css-class-name :initarg :class :accessor css-class-name :initform nil)
    (hint    :initarg :hint    :accessor hint    :initform nil)
    (hovered :initform nil     :accessor hoveredp)
+   (pressed :initform nil     :accessor pressedp)
    (border-radius :initarg :border-radius :accessor border-radius :initform 0)
    (background-color :initarg :background-color :accessor background-color
                      :initform nil)
@@ -94,7 +98,8 @@
    (fixed-height :initarg :fixed-height :accessor fixed-height :initform 10)))
 
 (defclass action (widget)
-  ((on-click :initarg :on-click :accessor on-click :initform nil)))
+  ((on-click :initarg :on-click :accessor on-click :initform nil)
+   (on-release :initarg :on-release :accessor releasesp :initform nil)))
 
 (defclass choice (widget)
   ((on-click :initarg :on-click :accessor on-click :initform nil)
@@ -113,7 +118,8 @@
    (low       :initarg :low       :accessor low       :initform 0)
    (high      :initarg :high      :accessor high      :initform 100)
    (thickness :initarg :thickness :accessor thickness :initform 5)
-   (diameter  :initarg :diameter  :accessor diameter  :initform 56)))
+   (diameter  :initarg :diameter  :accessor diameter  :initform 56)
+   (turn      :initarg :turn      :accessor turn      :initform 0)))
 
 (defclass calendar (widget)
   ((year  :initarg :year  :accessor year  :initform 2000)
@@ -160,10 +166,6 @@
   (unless (numberp (low w))  (setf (low w) 0))
   (unless (numberp (high w)) (setf (high w) 100)))
 
-;;; How one is written. A part is a widget or a list of them; everything before
-;;; the first part is a property.
-
-;; what asks is in surface.lisp, which needs what is below this.
 (defgeneric confirm (question thunk))
 
 (defun glyph (code)
@@ -175,6 +177,8 @@
     (cond ((null thunk) nil)
           ((null ask) thunk)
           (t (lambda () (confirm ask thunk))))))
+
+(defun %one (parts) (when (first parts) (list (first parts))))
 
 (defun %without (props &rest keys)
   (loop :for (k v) :on props :by #'cddr
@@ -208,14 +212,13 @@
                                                   :face (getf props :face)
                                                   :font-size (getf props :font-size)))
                (%without props :face :font-size :on-click :confirm :glyph-class))
-        (make-instance 'label :text g :class (getf props :class)
-                              :face (getf props :face)
-                              :font-size (getf props :font-size)))))
+        (apply #'make-instance 'label :text g
+               (%without props :on-click :confirm :glyph-class)))))
 
 (defun button (&rest args)
   (multiple-value-bind (props parts) (%split args)
     (apply #'make-instance 'action :on-click (%click props)
-           :parts (list (first parts))
+           :parts (%one parts)
            (%without props :on-click :confirm))))
 
 (defun column (&rest args)
@@ -232,11 +235,11 @@
 
 (defun box (&rest args)
   (multiple-value-bind (props parts) (%split args)
-    (apply #'make-instance 'box :parts (list (first parts)) props)))
+    (apply #'make-instance 'box :parts (%one parts) props)))
 
 (defun center (&rest args)
   (multiple-value-bind (props parts) (%split args)
-    (apply #'make-instance 'center :parts (list (first parts)) props)))
+    (apply #'make-instance 'center :parts (%one parts) props)))
 
 (defun centerbox (&key class hint expand start center end)
   (make-instance 'centerbox :class class :hint hint :expand (or expand 0)
@@ -244,7 +247,7 @@
 
 (defun scroll (&rest args)
   (multiple-value-bind (props parts) (%split args)
-    (apply #'make-instance 'scroll :parts (list (first parts)) props)))
+    (apply #'make-instance 'scroll :parts (%one parts) props)))
 
 (defun gap (&rest props) (apply #'make-instance 'gap props))
 
@@ -268,16 +271,16 @@
   (let ((subject (first args)))
     (if (keywordp subject)
         (multiple-value-bind (props parts) (%split args)
-          (apply #'make-instance 'ring :parts (list (first parts)) props))
+          (apply #'make-instance 'ring :parts (%one parts) props))
         (multiple-value-bind (props parts) (%split (cl:rest args))
           (apply #'make-instance 'ring
-                 :parts (list (first parts))
+                 :parts (%one parts)
                  :value (%bound subject)
                  props)))))
 
 (defun choice (&rest args)
   (multiple-value-bind (props parts) (%split args)
-    (apply #'make-instance 'choice :parts (list (first parts))
+    (apply #'make-instance 'choice :parts (%one parts)
            :on-click (%click props)
            (%without props :on-click :confirm))))
 
@@ -293,3 +296,29 @@
                         :for i :from 0
                         :collect (funcall builder item i))
            props)))
+
+(defvar *clicked* nil)
+
+(defun clicked-place () *clicked*)
+
+(defclass positioned (widget)
+  ((x :initarg :x :accessor positioned-x :initform 0)
+   (y :initarg :y :accessor positioned-y :initform 0)
+   (w :initarg :width :accessor positioned-width :initform nil)
+   (h :initarg :height :accessor positioned-height :initform nil)))
+
+(defun positioned (part &rest props)
+  (apply #'make-instance 'positioned :parts (list part) props))
+
+(defclass snapshot (widget)
+  ((shot :initarg :shot :accessor shot :initform nil)))
+
+(defun snapshot (shot &rest props)
+  (apply #'make-instance 'snapshot :shot shot props))
+
+(defclass anchored (widget)
+  ((to    :initarg :to    :accessor anchored-to    :initform nil)
+   (match :initarg :match :accessor anchored-match :initform nil)))
+
+(defun anchored (part to &rest props)
+  (apply #'make-instance 'anchored :parts (list part) :to to props))

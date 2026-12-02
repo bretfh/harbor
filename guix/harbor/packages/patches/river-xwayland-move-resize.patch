@@ -1,0 +1,54 @@
+--- a/river/XwaylandWindow.zig
++++ b/river/XwaylandWindow.zig
+@@ -40,6 +40,8 @@
+ request_maximize: wl.Listener(void) = .init(handleRequestMaximize),
+ request_fullscreen: wl.Listener(void) = .init(handleRequestFullscreen),
+ request_minimize: wl.Listener(*wlr.XwaylandSurface.event.Minimize) = .init(handleRequestMinimize),
++request_move: wl.Listener(void) = .init(handleRequestMove),
++request_resize: wl.Listener(*wlr.XwaylandSurface.event.Resize) = .init(handleRequestResize),
+
+ // Active while the xsurface is associated with a wlr_surface
+ map: wl.Listener(void) = .init(handleMap),
+@@ -76,6 +78,8 @@
+     xsurface.events.request_maximize.add(&xwindow.request_maximize);
+     xsurface.events.request_fullscreen.add(&xwindow.request_fullscreen);
+     xsurface.events.request_minimize.add(&xwindow.request_minimize);
++    xsurface.events.request_move.add(&xwindow.request_move);
++    xsurface.events.request_resize.add(&xwindow.request_resize);
+
+     if (xsurface.surface) |surface| {
+         handleAssociate(&xwindow.associate);
+@@ -162,6 +166,8 @@
+     xwindow.request_maximize.link.remove();
+     xwindow.request_fullscreen.link.remove();
+     xwindow.request_minimize.link.remove();
++    xwindow.request_move.link.remove();
++    xwindow.request_resize.link.remove();
+
+     xwindow.xsurface.data = null;
+
+@@ -338,6 +344,24 @@
+     server.wm.dirtyWindowing();
+ }
+
++fn handleRequestMove(listener: *wl.Listener(void)) void {
++    const xwindow: *XwaylandWindow = @fieldParentPtr("request_move", listener);
++    xwindow.window.wm_scheduled.pointer_move_requested = server.input_manager.defaultSeat();
++    server.wm.dirtyWindowing();
++}
++
++fn handleRequestResize(
++    listener: *wl.Listener(*wlr.XwaylandSurface.event.Resize),
++    event: *wlr.XwaylandSurface.event.Resize,
++) void {
++    const xwindow: *XwaylandWindow = @fieldParentPtr("request_resize", listener);
++    xwindow.window.wm_scheduled.pointer_resize_requested = .{
++        .seat = server.input_manager.defaultSeat(),
++        .edges = @bitCast(event.edges),
++    };
++    server.wm.dirtyWindowing();
++}
++
+ /// Some X11 clients will minimize themselves regardless of how we respond.
+ /// Therefore to ensure they don't get stuck in this minimized state we tell
+ /// them their request has been honored without actually doing anything and

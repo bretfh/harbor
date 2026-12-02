@@ -1,4 +1,4 @@
-(in-package #:sill/test)
+(in-package #:harbor/test)
 
 (def-suite sh :in all)
 (in-suite sh)
@@ -19,7 +19,7 @@
       (is (string= a b)))))
 
 (test a-question-asked-again-later-is-asked-again
-  (let ((sill/sh::*cache-seconds* 1/100)
+  (let ((harbor/sh::*cache-seconds* 1/100)
         (line "date +%s%N"))
     (let ((a (sh "~a" line)))
       (sleep 0.05)
@@ -44,21 +44,21 @@
 
 (test a-program-that-keeps-talking-moves-the-place-per-line
   (let* ((n (tail "for i in 1 2 3; do echo tick-$i; sleep 0.05; done; sleep 5"))
-         (said nil)
-         (w (watch n (lambda (of now) (declare (ignore of)) (push now said))
+         (heard nil)
+         (w (watch n (lambda (of now) (declare (ignore of)) (push now heard))
                    :when :always)))
-    (loop :repeat 300 :until (>= (length said) 3) :do (sleep 0.01))
+    (loop :repeat 300 :until (>= (length heard) 3) :do (sleep 0.01))
     (unwatch w)
-    (is (equal '("tick-1" "tick-2" "tick-3") (reverse said)))
+    (is (equal '("tick-1" "tick-2" "tick-3") (reverse heard)))
     (is (search "tick" (princ-to-string n)))
-    (sill/sh:close-tails)))
+    (harbor/sh:close-tails)))
 
 (test the-same-line-is-one-child
   (let ((a (tail "sleep 30")))
     (is (eq a (tail "sleep 30")))
-    (sill/sh:close-tails)))
+    (harbor/sh:close-tails)))
 
 (test what-a-child-must-not-inherit-is-not-in-what-it-is-given
-  (let ((env (sill/sh::%child-environment)))
+  (let ((env (harbor/sh::%child-environment)))
     (is (notany (lambda (e) (eql 0 (search "CL_SOURCE_REGISTRY=" e))) env))
     (is (notany (lambda (e) (eql 0 (search "GUIX_ENVIRONMENT=" e))) env))))
